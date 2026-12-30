@@ -150,7 +150,20 @@ vec3 dqPoint(vec4 r,vec4 d,vec3 p){return dqRot(r,p)+2.*(r.w*d.xyz-d.w*r.xyz+cro
 const FG_VS = `attribute vec3 aPos;attribute vec4 aNor,aCol,aUV,aMus,aExt;uniform mat4 uVP;uniform vec4 uMus[48];uniform float uBreath,uOff;
 varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;
 ${SKIN_FN}
-void main(){vec4 r,d;dqBlend(r,d);vec3 p=aPos+aNor.xyz*(aNor.w*uBreath+uOff);vec3 w=dqPoint(r,d,p);
+uniform vec3 uS[5],uFw;uniform vec4 uCap[8];uniform vec2 uAir;
+float blob(vec3 p,vec3 c,vec3 r){vec3 q=(p-c)/r;return exp(-dot(q,q)*1.5);}
+void main(){vec4 r,d;dqBlend(r,d);vec3 p=aPos+aNor.xyz*(aNor.w*uBreath+uOff);
+ vec3 cr=vec3(.078,.078,.09),gr=vec3(.095,.1,.09);
+ float cR=blob(aPos,vec3(-.084,1.265,.11),cr),cL=blob(aPos,vec3(.084,1.265,.11),cr);
+ float gR=blob(aPos,vec3(-.085,.89,-.11),gr),gL=blob(aPos,vec3(.085,.89,-.11),gr);
+ float be=blob(aPos,vec3(0.,1.055,.085),vec3(.1,.085,.085)),rib=blob(aPos,vec3(0.,1.165,.0),vec3(.19,.07,.16));
+ p+=aNor.xyz*(be*(uAir.x*.009-uAir.y*.024)+rib*(uAir.x*.006+uAir.y*.005));
+ vec3 w=dqPoint(r,d,p);
+ w+=uS[0]*cR+uS[1]*cL+uS[2]*gR+uS[3]*gL+uS[4]*be;
+ float soft=clamp(cR+cL+be*.6,0.,1.);
+ if(soft>.02)for(int i=0;i<4;i++){vec3 a=uCap[i*2].xyz,ab=uCap[i*2+1].xyz-a;float R=uCap[i*2].w;
+  vec3 rel=w-a-ab*clamp(dot(w-a,ab)/max(dot(ab,ab),1e-5),0.,1.);float l=length(rel);
+  if(l<R)w+=normalize(rel-uFw*R)*(R-l)*soft*.85;}
  vW=w;vB=aPos;vN=dqRot(r,aNor.xyz);vC=aCol;vUV=aUV;vE=aExt;
  vec4 a=uMus[int(aMus.x+.5)],b=uMus[int(aMus.z+.5)];float s=aMus.y+aMus.w;
  vM=s>.001?(a.rgb*aMus.y+b.rgb*aMus.w)/s:a.rgb;
@@ -196,6 +209,8 @@ void main(){
  vec3 flesh=tx.rgb;flesh=mix(flesh,vec3(.74,.56,.52),open*uMusOn);flesh=mix(flesh,vC.rgb,vC.a*uMusOn);
  flesh=mix(flesh,vec3(.96,.94,.92),clamp(-vC.a,0.,1.));
  vec3 wear=vE.z>1.5?tx.rgb:vec3(.055,.052,.058);
+ if(vE.z>.5&&vE.z<1.5){float f=abs(dot(N,normalize(uCam-vW))),h=fract(sin(dot(floor(vB*700.),vec3(12.9898,78.233,37.719)))*43758.5453);
+  wear=vec3(.34,.37,.42)+vec3(.42,.44,.48)*pow(f,6.)+vec3(.30,.33,.38)*pow(1.-f,2.)+step(.93,h)*.22+.05*sin(vB.y*1400.);}
  float seam=(1.-smoothstep(.0004,.0016,abs(vE.w)))+(1.-smoothstep(.0006,.0030,vE.y));
  wear*=1.-.22*clamp(seam,0.,1.);
  float stitch=(1.-smoothstep(.0003,.0008,abs(vE.y-.0042)))*step(.45,fract((vB.x+vB.y*.8+vB.z)*260.))*near;
@@ -209,7 +224,7 @@ void main(){
  float fib=smoothstep(-.8,.95,sin(vE.x*760.));
  vec3 mc=lin(vM*mix(1.,.76+.30*fib,smoothstep(.45,.9,vK.z)));
  float k=cov*mix(mix(.12,.78,act),.96,open)*(1.-cloth*mix(.34,.45,open));
- if(vE.z>1.5)k*=.2;
+ if(vE.z>.5)k*=.2;
  base=mix(base,mc,k);
  float aSkin=mix(uSkin,min(1.,uSkin*1.3+.08),cloth);
  float alpha=max(aSkin,k*(.55+.45*act));
@@ -272,7 +287,7 @@ void main(){
  float nv=abs(dot(N,V));col+=alb*pow(1.-nv,3.)*.45*clamp(dot(N,L3)+.6,0.,1.);
  gl_FragColor=vec4(out8(col),al);}`;
 
-const STUDIO_FS = HIGHP + `varying vec2 vP;uniform vec3 uEye,uF,uR,uU;uniform float uT,uAsp;
+const STUDIO_FS = HIGHP + `varying vec2 vP;uniform vec3 uEye,uF,uR,uU;uniform float uT,uAsp,uGray;
 void main(){
  vec3 d=normalize(uF+uR*vP.x*uT*uAsp+uU*vP.y*uT);
  vec3 c=mix(vec3(.030,.033,.040),vec3(.010,.011,.015),smoothstep(-.05,.6,d.y));
@@ -280,6 +295,9 @@ void main(){
  if(d.y<-.001&&uEye.y>0.){float t=-uEye.y/d.y;vec2 p=uEye.xz+d.xz*t;float r=length(p*vec2(1.15,.8));
   vec3 fl=vec3(.018,.019,.023)+vec3(.105,.098,.092)*exp(-r*r*.9);
   c=mix(c,fl,exp(-r*r*.07));}
+ if(uGray>.5){vec3 g=mix(vec3(.36,.37,.39),vec3(.26,.27,.29),smoothstep(0.,.6,d.y));
+  if(d.y<-.001&&uEye.y>0.){float t=-uEye.y/d.y;vec2 q=uEye.xz+d.xz*t;float rr=length(q);g=mix(g,vec3(.46,.46,.48)+.09*exp(-rr*rr*.6),exp(-rr*rr*.03));}
+  c=g+.07*exp(-dot(vP,vP)*1.6);}
  c*=1.-.35*smoothstep(.55,1.5,length(vP*vec2(.8,.9)));
  c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;
  gl_FragColor=vec4(c,1.);}`;
@@ -352,6 +370,7 @@ export class Renderer {
     this._attribs(this.fgAttr, [[b.pos, 3], [b.nor, 4], [b.col, 4], [b.uv, 4], [b.mus, 4], [b.ext, 4], [b.bi, 4], [b.bw, 4]]);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, it.mesh.ib);
     gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform3fv(u.uCam, cam); gl.uniform1f(u.uBreath, it.breath || 0);
+    if (this.soft) { const loc = (n) => gl.getUniformLocation(this.fg.p, n); gl.uniform3fv(loc('uS[0]'), this.soft.s); gl.uniform4fv(loc('uCap[0]'), this.soft.cap); gl.uniform3fv(loc('uFw'), this.soft.fw); gl.uniform2fv(loc('uAir'), this.soft.air); }
     gl.uniform1f(u.uSkin, it.skin); gl.uniform1f(u.uOff, it.off || 0); gl.uniform1f(u.uMusOn, it.musOn ? 1 : 0); gl.uniform1f(u.uMode, it.mode || 0);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, it.tex); gl.uniform1i(u.uTex, 0);
     if (it.texN) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, it.texN); gl.uniform1i(u.uTexN, 1); gl.activeTexture(gl.TEXTURE0); }
@@ -412,7 +431,7 @@ export class Renderer {
     gl.clearColor(0, 0, 0, 1); gl.clearStencil(0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST);
     // background
-    { const B = this.bg; gl.useProgram(B.p); const l = gl.getAttribLocation(B.p, 'aP'); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
+    { const B = this.bg; gl.useProgram(B.p); gl.uniform1f(gl.getUniformLocation(B.p, 'uGray'), this.gray ? 1 : 0); const l = gl.getAttribLocation(B.p, 'aP'); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
       gl.uniform3fv(B.u.uTop, this.theme.top); gl.uniform3fv(B.u.uBot, this.theme.bot); gl.uniform3fv(B.u.uGlow, this.theme.glow); gl.uniform1f(B.u.uAsp, asp);
       const f = V.norm(V.sub(cam.target, cam.eye)), r = V.norm(V.cross(f, [0, 1, 0])), U = B.u;
       gl.uniform3fv(U.uEye, cam.eye); gl.uniform3fv(U.uF, f); gl.uniform3fv(U.uR, r); gl.uniform3fv(U.uU, V.cross(r, f));

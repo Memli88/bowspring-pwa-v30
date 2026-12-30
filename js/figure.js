@@ -116,7 +116,7 @@ export class Figure {
       hair(hairMesh(G.cards, scaled(G.cards.tan, 1 / 127)), 0, T.hair, { shadow: true }),
       hair(hairMesh(G.lash, new Float32Array(G.lash.pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0))), 2, T.lash),
     ];
-    const wears = [G.wear1, G.wear0].map((g) => { const w = skinned(g, { mode: 0, tex: T.skin, texN: T.normal }); w.it.mesh = w.mesh; return w; });
+    const wears = [G.wear0, G.wear1, G.wear2].map((g) => { const w = skinned(g, { mode: 0, tex: T.skin, texN: T.normal }); w.it.mesh = w.mesh; return w; });
     this.wears = wears;
     this.face = new Face(); this.faceKey = '';
     const lashPos = scaled(G.lash.pos, 1e-4);
@@ -224,6 +224,26 @@ export class Figure {
     return u;
   }
 
+  // soft tissue: damped springs that follow the bones, a little sag with gravity, breath and arm contact
+  _soft(S, t, breath) {
+    const B0 = bind().S, dt = Math.min(.033, Math.max(0, t - (this.softT ?? t))); this.softT = t;
+    const R = [[S.sj[2], S.sq[2], B0.sj[2], [-.084, 1.265, .11], .008], [S.sj[2], S.sq[2], B0.sj[2], [.084, 1.265, .11], .008],
+      [S.O, S.qp, B0.O, [-.085, .89, -.11], .012], [S.O, S.qp, B0.O, [.085, .89, -.11], .012], [S.sj[1], S.sq[1], B0.sj[1], [0, 1.055, .085], .007]];
+    this.springs ||= []; const out = this.R.soft ||= { s: new Float32Array(15), cap: new Float32Array(32), fw: new Float32Array(3), air: new Float32Array(2) };
+    R.forEach(([j, q, j0, c, max], n) => {
+      const a = V.add(j, Q.rot(q, V.sub(c, j0))); let s = this.springs[n];
+      if (!s || V.len(V.sub(s.x, a)) > .15) s = this.springs[n] = { x: a.slice(), v: [0, 0, 0] };
+      for (let k = 0; k < 2; k++) { const h = dt / 2; s.v = V.add(s.v, V.scale(V.sub(V.scale(V.sub(a, s.x), 320), V.scale(s.v, 14)), h)); s.x = V.add(s.x, V.scale(s.v, h)); }
+      let o = V.add(V.sub(s.x, a), V.scale(V.sub([0, -1, 0], Q.rot(q, [0, -1, 0])), max * .55));
+      const l = V.len(o); if (l > max) o = V.scale(o, max / l); out.s.set(o, n * 3);
+    });
+    let i = 0;
+    for (const k of ['R', 'L']) { const h = S.H[k]; for (const [a, b, r] of [[h.elbow, h.wrist, .052], [h.sh, h.elbow, .048]]) { out.cap.set([...a, r, ...b, 0], i * 8); i++; } }
+    out.fw.set(Q.rot(S.sq[2], [0, 0, 1]));
+    const vac = (this.bandNow?.[1] || 0) > .5 ? 1 - breath : 0; this.vac = (this.vac || 0) + (vac - (this.vac || 0)) * Math.min(1, dt * 3);
+    out.air[0] = breath - .35; out.air[1] = this.vac;
+  }
+
   update(S, ctx) {
     const { layers, breath = 0, t = 0, mus, band, props = [] } = ctx;
     const items = [], sp = this.sprites; sp.clear();
@@ -247,6 +267,7 @@ export class Figure {
         let changed = false;
         for (const name in P.limbs) { const l = P.limbs[name]; changed = this._form(l, this.formW, S.contact[(l.part === 'hand' ? 'H' : 'F') + l.k] ? .45 : 1) || changed; }   // a planted palm or sole bends less
         if (changed) for (const n of ['pos', 'nor', 'col']) this.R.refill(P.body.mesh, n, P.body.arrays[n]);
+        this._soft(S, t, breath);
         const b = P.body.it; b.skin = skinA; b.musOn = musOn; b.breath = .0045 * breath; items.push(b);
         { const w = this.wears[this.outfit || 0].it; w.skin = skinA; w.musOn = musOn; w.breath = b.breath; items.push(w); }
         const e = P.eyes.it; e.skin = skinA; e.musOn = musOn; items.push(e);

@@ -24,6 +24,13 @@ for n in g['nodes']:
         for k in range(4): np.add.at(w,(np.arange(len(P)),jj[:,k]),ww[:,k])
         parts[g['materials'][p['material']]['name']]=dict(P=P,N=acc(a['NORMAL']).astype(float),uv=acc(a['TEXCOORD_0']).astype(float),
           F=acc(p['indices']).reshape(-1,3).astype(int),w=w/w.sum(1,keepdims=True),t=p.get('targets') or [])
+# ---- the face is made left/right symmetric
+MX=np.array([-1.,1,1])
+def mirror_of(P):
+    dist,j=cKDTree(P).query(P*MX);return np.where(dist<.008,j,-1)
+for n in('Std_Skin_Head','Std_Eyelash','Std_Upper_Teeth','Std_Lower_Teeth'):
+    d=parts[n];j=mirror_of(d['P']);ok=j>=0;d['mir']=j
+    for k in('P','N'): v=d[k].copy();v[ok]=(d[k][ok]+d[k][j[ok]]*MX)/2;d[k]=v
 # ---- old model
 ob=open(OLD,'rb').read();hn=struct.unpack_from('<I',ob)[0];H=json.loads(ob[4:4+hn])
 def old(n,k):
@@ -164,10 +171,13 @@ _E=_w[np.r_[_F[:,[0,1]],_F[:,[1,2]],_F[:,[2,0]]]];_E=np.r_[_E,_E[:,::-1]];_dg=np
 _m=np.zeros((len(_V),1))
 for sg in(1,-1):
     c=_V[(_V[:,0]*sg>.035)&(_V[:,0]*sg<.15)&(_V[:,1]>1.17)&(_V[:,1]<1.36)];c=c[c[:,2].argmax()]
-    _m=np.maximum(_m,np.clip((.034-np.linalg.norm(_V-c,axis=1))/.014,0,1)[:,None])
-for _ in range(60):
+    _m=np.maximum(_m,np.clip((.046-np.linalg.norm(_V-c,axis=1))/.018,0,1)[:,None])
+for _ in range(400):
     s_=np.zeros_like(_V);np.add.at(s_,_E[:,0],_V[_E[:,1]]);_V=_V+_m*.6*(s_/_dg-_V)
 _d['Q']=_V[_w]
+_T=_w[_F];_fn=np.cross(_V[_T[:,1]]-_V[_T[:,0]],_V[_T[:,2]]-_V[_T[:,0]]);_vn=np.zeros_like(_V)
+for _k in range(3): np.add.at(_vn,_T[:,_k],_fn)
+_b=np.clip(_m*3,0,1)[_w];_d['QN']=unit(_d['QN']*(1-_b)+unit(_vn)[_w]*_b)
 SP,SN,SW=[],[],[]
 g8=np.array([(i,j,8-i-j) for i in range(9) for j in range(9-i)])/8
 for n in('Std_Skin_Body','Std_Skin_Leg'):
@@ -255,20 +265,109 @@ i=tree.query(Q)[1];d=((Q-SP[i])*SN[i]).sum(1);Q=Q+np.maximum(.0045-d,0)[:,None]*
 a_=(A([2048,3072])+U*1024)/AT
 wears.append(dict(Q=Q,N=SN[i].astype(float),F=F,a=a_,w=SW[i].astype(float),ctype=2000))
 print('sport',len(Q),len(F))
+# ---- garments cut straight from the body surface, so they can never gap or poke through
+def midsub(a,F):
+    P=a;E=np.sort(F[:,[0,1,1,2,2,0]].reshape(-1,2),1);u,inv=np.unique(E,axis=0,return_inverse=True);m=len(P)+inv.reshape(-1,3)
+    x,y,z=F.T;p,q,r=m.T
+    return np.r_[P,P[u].mean(1)],np.r_[np.c_[x,p,r],np.c_[p,y,q],np.c_[r,q,z],np.c_[p,q,r]]
+base_list=[]
+for n,levels in(('Std_Skin_Body',2),('Std_Skin_Leg',1)):
+    d=parts[n];att=np.c_[d['Q'],d['QN'],weights(d['Q'],d['w'])];F=d['F']
+    q=d['Q'][F];F=F[((q[:,:,1]>.08)&(q[:,:,1]<1.47)&(np.abs(q[:,:,0])<.24)).any(1)]
+    for _ in range(levels): att,F=midsub(att,F)
+    base_list.append(att[F])
+TRI=np.concatenate(base_list)     # (tris, 3 corners, xyz+normal+weights)
+def cut(field):
+    v=field(TRI[:,:,:3].reshape(-1,3)).reshape(-1,3);out=[TRI[(v>=0).all(1)]]
+    mix=np.where((v>=0).any(1)&(v<0).any(1))[0];ex=[]
+    for t in mix:
+        poly=[]
+        for i in range(3):
+            a,b,fa,fb=TRI[t,i],TRI[t,(i+1)%3],v[t,i],v[t,(i+1)%3]
+            if fa>=0: poly.append(a)
+            if (fa>=0)!=(fb>=0): poly.append(a+(b-a)*fa/(fa-fb))
+        ex+=[[poly[0],poly[i],poly[i+1]] for i in range(1,len(poly)-1)]
+    if ex: out.append(np.array(ex))
+    return np.concatenate(out)
+SW_={'green':(34,158,46),'black':(24,24,26),'band':(40,40,44),'wine':(152,36,66),'wine2':(122,26,50)}
+for k_,c in enumerate(SW_.values()): img[3072+930:3072+990,2048+40+k_*80:2048+100+k_*80]=c
+def garment(layers):
+    P,N,W_,UV=[],[],[],[]
+    for field,colour,off in layers:
+        t=cut(field).reshape(-1,TRI.shape[2]);n=unit(t[:,3:6]);i=list(SW_).index(colour)
+        P.append(t[:,:3]+n*off);N.append(n);W_.append(t[:,6:]);UV.append(np.tile([(2048+70+i*80)/AT,(3072+960)/AT],(len(t),1)))
+    P,N,W_,UV=map(np.concatenate,(P,N,W_,UV))
+    _,first,inv=np.unique(np.c_[np.round(P*2e4),np.round(UV*1e4)].astype(np.int64),axis=0,return_index=True,return_inverse=True)
+    F=inv.reshape(-1,3);F=F[(F[:,0]!=F[:,1])&(F[:,1]!=F[:,2])&(F[:,2]!=F[:,0])]
+    return dict(Q=P[first],N=N[first],F=F,a=UV[first],W=W_[first],ctype=2000)
+box=lambda p,lo,hi,xm=.215:np.minimum(np.minimum(p[:,1]-lo,hi-p[:,1]),xm-np.abs(p[:,0]))
+def waist(p,h): return h-np.where(p[:,2]<-.02,.028*np.clip(1-np.abs(p[:,0])/.1,0,1),0)
+# sport shorts
+short=lambda p:box(p,.775,waist(p,1.005))
+stripe=lambda zc:lambda p:np.minimum.reduce([short(p),np.abs(p[:,0])-.12,.0065-np.abs(p[:,2]-zc)])
+shorts=garment([(short,'black',.004),(lambda p:box(p,.775,.791),'green',.0052),(lambda p:box(p,waist(p,1.005)-.035,waist(p,1.005)),'band',.0052),
+    (stripe(-.018),'green',.0056),(stripe(-.050),'green',.0056)])
+# burgundy set: leggings, waistband, seam, bra with crossed back straps
+legg=lambda p:box(p,.115,waist(p,1.035))
+surf=cKDTree(TRI[:,:,:3].reshape(-1,3))
+def strap(pts,r=.0048):
+    pts=np.array(pts,float);line=np.concatenate([a+(b-a)*np.linspace(0,1,60)[:,None] for a,b in zip(pts[:-1],pts[1:])])
+    line=surf.data[surf.query(line)[1]]
+    for _ in range(12): line[1:-1]=(line[:-2]+line[1:-1]*2+line[2:])/4
+    t=cKDTree(line)
+    return lambda p:r-t.query(p)[0]
+def bra(p):
+    x,y,z=np.abs(p[:,0]),p[:,1],p[:,2]
+    top=1.298+np.clip(x-.015,0,.06)*.75-np.clip(x-.105,0,.05)*1.2
+    front=np.minimum.reduce([y-1.192,top-y,z-.0,.152-x]);band=np.minimum.reduce([y-1.192,1.214-y,.17-x])
+    return np.maximum(front,band)
+layers=[(legg,'wine',.004),(lambda p:box(p,waist(p,1.035)-.048,waist(p,1.035)),'wine2',.0052),
+    (lambda p:box(p,.115,.135),'wine2',.0052),(lambda p:np.minimum.reduce([legg(p),.0022-np.abs(p[:,0]),-p[:,2]]),'wine2',.0056),
+    (bra,'wine',.0045),(lambda p:box(p,1.192,1.208,.17),'wine2',.0056)]
+for s_ in(1,-1):
+    layers.append((lambda p,w=.0046,s_=s_:np.minimum.reduce([w-np.abs(p[:,0]-s_*(.07+(p[:,1]-1.30)*.17)),p[:,1]-1.29,1.428-p[:,1],p[:,2]]),'wine',.006))
+    layers.append((strap([[s_*.092,1.42,.03],[s_*.09,1.43,-.02],[s_*.07,1.38,-.10],[-s_*.04,1.28,-.12],[-s_*.13,1.215,-.07]]),'wine',.006))
+    layers.append((strap([[s_*.15,1.255,.02],[s_*.10,1.245,-.10],[-s_*.02,1.215,-.11],[-s_*.10,1.20,-.09]]),'wine',.0062))
+burg=garment(layers)
+# sport set: the crop top is cut from the body too (black, green band, crossed green straps)
+def crop(p):
+    x,y,z=np.abs(p[:,0]),p[:,1],p[:,2]
+    front=np.minimum.reduce([y-1.175,1.312+np.clip(x-.015,0,.06)*.6-np.clip(x-.105,0,.05)-y,z,.158-x])
+    return np.maximum(front,np.minimum.reduce([y-1.175,1.25-y,.17-x]))
+tl=[(crop,'black',.0045),(lambda p:box(p,1.175,1.197,.17),'green',.0058)]
+for s_ in(1,-1):
+    tl.append((lambda p,w=.0065,s_=s_:np.minimum.reduce([w-np.abs(p[:,0]-s_*(.07+(p[:,1]-1.30)*.17)),p[:,1]-1.29,1.428-p[:,1],p[:,2]]),'green',.0062))
+    tl.append((strap([[s_*.092,1.42,.03],[s_*.09,1.43,-.02],[s_*.07,1.38,-.10],[-s_*.05,1.29,-.12],[-s_*.11,1.245,-.09]],.0075),'green',.0062))
+top_=garment(tl);n0=len(top_['Q'])
+sport={k:np.r_[top_[k],shorts[k]] for k in('Q','N','a','W')};sport.update(F=np.r_[top_['F'],shorts['F']+n0],ctype=2000)
+wears[0]['W']=weights(wears[0]['Q'],wears[0]['w'])
+wears=[sport,wears[0],burg]
+Image.fromarray(img).save(APP+'/assets/skin.jpg',quality=90)
+for d in wears: print('wear',len(d['Q']),len(d['F']))
+
 # ---- expressions: pick the matching shape keys
 head,lash=parts['Std_Skin_Head'],parts['Std_Eyelash']
 eyec=[parts['Std_Eye_'+s]['P'].mean(0) for s in 'RL']
 def dl(d,k): return acc(d['t'][k]['POSITION']).astype(float)
+def sym(d,k):
+    D=dl(d,k);j=d['mir'];ok=j>=0;R=D.copy();R[ok]=(D[ok]+D[j[ok]]*MX)/2;return R
 def near(c,r): return np.linalg.norm(head['P']-c,axis=1)<r
 my=(parts['Std_Upper_Teeth']['P'][:,1].min()+parts['Std_Lower_Teeth']['P'][:,1].max())/2;mz=head['P'][near([0,my,.08],.03),2].max()
 corn=[near([s*.024,my,mz-.012],.013) for s in(-1,1)];brow=[near(e+[0,.022,.022],.014) for e in eyec]
-sc={'blink':[],'smile':[],'brow':[]}
+sm,fr=[],[]
 for k in range(len(head['t'])):
-    h,l=dl(head,k),dl(lash,k);pen=np.linalg.norm(h,axis=1).mean()
-    sc['blink'].append(min(-l[np.linalg.norm(lash['P']-e,axis=1)<.03,1].mean() for e in eyec)-2*pen)
-    sc['smile'].append(min((h[m,1]+.6*np.abs(h[m,0])).mean() for m in corn)-2*pen)
-    sc['brow'].append(min(h[m,1].mean() for m in brow)-2*pen)
-pick={n:int(np.argmax(v)) for n,v in sc.items()};print('shape keys',pick)
+    h=sym(head,k);pen=np.linalg.norm(h,axis=1).mean()
+    sm.append(min((h[m,1]+.8*sg*h[m,0]).mean() for m,sg in zip(corn,(-1,1)))-2*pen)
+    fr.append(-max(h[m,1].mean() for m in brow)-pen)
+pick={'blink':31,'smile':int(np.argmax(sm)),'frown':int(np.argmax(fr))};print('shape keys',pick)
+# eyelids follow their own lashes when they close (the skin has no blink shape of its own)
+LD=sym(lash,31);mv=np.linalg.norm(LD,axis=1)>.0015;dist,j=cKDTree(lash['P'][mv]).query(head['P'])
+lid=LD[mv][j]*np.clip((.011-dist)/.0075,0,1)[:,None]
+def morph(n,e):
+    d=parts[n]
+    if n=='Std_Skin_Head': return lid if e=='blink' else sym(d,pick[e])
+    if n=='Std_Eyelash': return sym(d,pick[e])
+    return np.zeros((len(d['P']),3))
 # ---- assemble
 out={};blobs=[];off=0
 def add(n,k,a,dt):
@@ -277,14 +376,14 @@ def add(n,k,a,dt):
     out.setdefault(n,{})[k]=[off,a.size,a.dtype.str[1:]];blobs.append(r+b'\0'*pad);off+=len(r)+pad
 def geo(n,P,N,F):
     assert len(P)<65536;add(n,'pos',np.round(P*1e4),'<i2');add(n,'nor',np.round(np.clip(N,-1,1)*127),'i1');add(n,'idx',F,'<u2')
-order=[x[0] for x in lay];base=0;cat={k:[] for k in('Q','QN','a','w','F','mz','d_blink','d_smile','d_brow','teeth')}
+order=[x[0] for x in lay];base=0;cat={k:[] for k in('Q','QN','a','w','F','mz','d_blink','d_smile','d_frown','teeth')}
 for n in order:
     d=parts[n];nv=len(d['P'])
     Q=d['Q'];cat.setdefault('cloth',[]).append(np.full(nv,n.startswith('Bikini')))
     cat['Q'].append(Q);cat['QN'].append(d['QN']);cat['a'].append(d['a']);cat['w'].append(d['w']);cat['F'].append(d['F']+base);base+=nv
     cat['teeth'].append(np.full(nv,'Teeth' in n or 'Tongue' in n))
     for e,k in pick.items():
-        dd=dl(d,k) if len(d['t'])==len(head['t']) else np.zeros((nv,3));cat['d_'+e].append(np.einsum('vab,vb->va',d['M'][:,:3,:3],dd))
+        dd=morph(n,e);cat['d_'+e].append(np.einsum('vab,vb->va',d['M'][:,:3,:3],dd))
 C={k:np.concatenate(v) for k,v in cat.items() if v};Q,N,F=C['Q'],C['QN'],C['F']
 moving=np.zeros(len(Q),bool)
 for e in pick: moving|=np.linalg.norm(C['d_'+e],axis=1)>6e-5
@@ -307,7 +406,7 @@ for n_,d in enumerate(wears):
     ax=old('body','aux').reshape(-1,4)[near_].copy();ex=old('body','ext').reshape(-1,4)[near_].copy();ax[:,2]=40
     ex[:,1]=100;ex[:,2]=d['ctype'];ex[:,3]=-500
     geo(k,q,qn,d['F']);add(k,'uv',np.round(np.c_[d['a'][:,0],1-d['a'][:,1]]*65535),'<u2')
-    wi,ww_=top4(weights(q,d['w']))
+    wi,ww_=top4(d['W'])
     for key_,arr,dt in(('aux',ax,'u1'),('mus',old('body','mus').reshape(-1,4)[near_],'u1'),('ext',ex,'<i2'),('bi',wi,'u1'),('bw',ww_,'u1')): add(k,key_,arr,dt)
 col=img[np.clip((C['a'][:,1]*AT).astype(int),0,AT-1),np.clip((C['a'][:,0]*AT).astype(int),0,AT-1)]/255
 for S in 'RL':
@@ -338,7 +437,7 @@ for key,n,fn in(('lash','Std_Eyelash','lash'),('cap','Scalp_Transparency','scalp
     d=parts[n];geo(key,d['Q'],d['QN'],d['F']);add(key,'uv',uvapp(d['uv']),'<u2')
     if key!='lash':
         down=A([0,-1,0.]);t=unit(down-d['QN']*(d['QN']@down)[:,None]);add(key,'tan',np.round(t*127),'i1')
-    else: add(key,'shut',np.round((d['Q']+np.einsum('vab,vb->va',d['M'][:,:3,:3],dl(d,pick['blink'])))*1e4),'<i2')
+    else: add(key,'shut',np.round((d['Q']+np.einsum('vab,vb->va',d['M'][:,:3,:3],morph(n,'blink')))*1e4),'<i2')
     im=tx(n,'png').convert('RGBA').resize((1024,1024),Image.LANCZOS);im.save(f'{APP}/assets/{fn}.png',optimize=True);print(fn,'alpha',im.getextrema()[3])
 for n in('handB','footB','skel'):   # the skeleton is kept byte for byte
     for k in H[n]: add(n,k,old(n,k),'<'+H[n][k][2] if H[n][k][2] not in('u1','i1') else H[n][k][2])
