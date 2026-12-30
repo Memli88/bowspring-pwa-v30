@@ -150,7 +150,7 @@ vec3 dqPoint(vec4 r,vec4 d,vec3 p){return dqRot(r,p)+2.*(r.w*d.xyz-d.w*r.xyz+cro
 const FG_VS = `attribute vec3 aPos;attribute vec4 aNor,aCol,aUV,aMus,aExt;uniform mat4 uVP;uniform vec4 uMus[48];uniform float uBreath,uOff;
 varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;
 ${SKIN_FN}
-uniform vec3 uS[5],uFw;uniform vec4 uCap[8];uniform vec2 uAir;
+uniform vec3 uS[7],uFw;uniform vec4 uCap[8];uniform vec2 uAir;uniform vec3 uKn[2],uKp[2],uKi[2];uniform float uKy;uniform vec3 uTie[2];
 float blob(vec3 p,vec3 c,vec3 r){vec3 q=(p-c)/r;return exp(-dot(q,q)*1.5);}
 void main(){vec4 r,d;dqBlend(r,d);vec3 p=aPos+aNor.xyz*(aNor.w*uBreath+uOff);
  vec3 cr=vec3(.078,.078,.09),gr=vec3(.095,.1,.09);
@@ -159,11 +159,17 @@ void main(){vec4 r,d;dqBlend(r,d);vec3 p=aPos+aNor.xyz*(aNor.w*uBreath+uOff);
  float be=blob(aPos,vec3(0.,1.055,.085),vec3(.1,.085,.085)),rib=blob(aPos,vec3(0.,1.165,.0),vec3(.19,.07,.16));
  p+=aNor.xyz*(be*(uAir.x*.009-uAir.y*.024)+rib*(uAir.x*.006+uAir.y*.005));
  vec3 w=dqPoint(r,d,p);
+ vec3 tr=vec3(.08,.13,.09);w+=uS[5]*blob(aPos,vec3(-.095,.66,-.02),tr)+uS[6]*blob(aPos,vec3(.095,.66,-.02),tr);
  w+=uS[0]*cR+uS[1]*cL+uS[2]*gR+uS[3]*gL+uS[4]*be;
  float soft=clamp(cR+cL+be*.6,0.,1.);
  if(soft>.02)for(int i=0;i<4;i++){vec3 a=uCap[i*2].xyz,ab=uCap[i*2+1].xyz-a;float R=uCap[i*2].w;
   vec3 rel=w-a-ab*clamp(dot(w-a,ab)/max(dot(ab,ab),1e-5),0.,1.);float l=length(rel);
   if(l<R)w+=normalize(rel-uFw*R)*(R-l)*soft*.85;}
+ int k=aPos.x<0.?0:1;float f=length(uKp[k]);vec3 kr=w-uKn[k];
+ if(f>.001&&aPos.y<.8&&abs(aPos.y-uKy)<.3&&length(kr)<.28){vec3 n=uKp[k]/f;float sd=aPos.y>uKy?1.:-1.;
+  vec3 push=-n*sd*min(0.,dot(kr,n)*sd)*f*smoothstep(-.01,.035,dot(kr,uKi[k]));
+  vec3 nn=dqRot(r,aNor.xyz);w+=push+(nn-n*dot(nn,n))*length(push)*.3;}
+ if(aExt.z>.5&&aCol.a==0.&&aCol.r>0.)w+=uTie[aPos.y>1.08?0:1]*aCol.r;
  vW=w;vB=aPos;vN=dqRot(r,aNor.xyz);vC=aCol;vUV=aUV;vE=aExt;
  vec4 a=uMus[int(aMus.x+.5)],b=uMus[int(aMus.z+.5)];float s=aMus.y+aMus.w;
  vM=s>.001?(a.rgb*aMus.y+b.rgb*aMus.w)/s:a.rgb;
@@ -261,7 +267,9 @@ void main(){vec4 r,d;dqBlend(r,d);gl_Position=uVP*uSh*vec4(dqPoint(r,d,aPos),1.)
 
 // ---------------- hair, scalp and eyelashes ----------------
 const HR_VS = `attribute vec3 aPos,aNor,aTan,aUV;uniform mat4 uVP,uModel;uniform mat3 uNM;varying vec3 vW,vN,vT,vUV;
-void main(){vec4 w=uModel*vec4(aPos,1.);w.y=max(w.y,.0016);vW=w.xyz;vN=uNM*aNor;vT=uNM*aTan;vUV=aUV;gl_Position=uVP*w;}`;
+uniform vec3 uSw,uHC;uniform float uRoot;
+void main(){vec4 w=uModel*vec4(aPos,1.);float a=clamp((uRoot-aPos.y)/.17,0.,1.);
+ if(a>0.){vec3 q=w.xyz+uSw*a*a-uHC;w.xyz=uHC+normalize(q)*max(length(q),length(w.xyz-uHC)*.95);}w.y=max(w.y,.0016);vW=w.xyz;vN=uNM*aNor;vT=uNM*aTan;vUV=aUV;gl_Position=uVP*w;}`;
 const HR_FS = HIGHP + `varying vec3 vW,vN,vT,vUV;uniform vec3 uCam;uniform sampler2D uTex;uniform float uAlpha,uKind,uPass;
 ${LIGHTS}
 void main(){
@@ -370,7 +378,7 @@ export class Renderer {
     this._attribs(this.fgAttr, [[b.pos, 3], [b.nor, 4], [b.col, 4], [b.uv, 4], [b.mus, 4], [b.ext, 4], [b.bi, 4], [b.bw, 4]]);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, it.mesh.ib);
     gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform3fv(u.uCam, cam); gl.uniform1f(u.uBreath, it.breath || 0);
-    if (this.soft) { const loc = (n) => gl.getUniformLocation(this.fg.p, n); gl.uniform3fv(loc('uS[0]'), this.soft.s); gl.uniform4fv(loc('uCap[0]'), this.soft.cap); gl.uniform3fv(loc('uFw'), this.soft.fw); gl.uniform2fv(loc('uAir'), this.soft.air); }
+    if (this.soft) { const loc = (n) => gl.getUniformLocation(this.fg.p, n); gl.uniform3fv(loc('uS[0]'), this.soft.s); for (const n of ['uKn', 'uKp', 'uKi']) gl.uniform3fv(loc(n + '[0]'), this.soft[n]); gl.uniform1f(loc('uKy'), this.soft.ky); gl.uniform3fv(loc('uTie[0]'), this.soft.tie); gl.uniform4fv(loc('uCap[0]'), this.soft.cap); gl.uniform3fv(loc('uFw'), this.soft.fw); gl.uniform2fv(loc('uAir'), this.soft.air); }
     gl.uniform1f(u.uSkin, it.skin); gl.uniform1f(u.uOff, it.off || 0); gl.uniform1f(u.uMusOn, it.musOn ? 1 : 0); gl.uniform1f(u.uMode, it.mode || 0);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, it.tex); gl.uniform1i(u.uTex, 0);
     if (it.texN) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, it.texN); gl.uniform1i(u.uTexN, 1); gl.activeTexture(gl.TEXTURE0); }
@@ -390,7 +398,7 @@ export class Renderer {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, it.mesh.ib);
         gl.depthMask(pass === 0 && it.alpha > .97);
         gl.uniformMatrix4fv(u.uModel, false, it.model); gl.uniformMatrix3fv(u.uNM, false, it.nm);
-        gl.uniform1f(u.uAlpha, it.alpha); gl.uniform1f(u.uKind, it.kind); gl.bindTexture(gl.TEXTURE_2D, it.tex);
+        gl.uniform1f(u.uAlpha, it.alpha); gl.uniform1f(u.uKind, it.kind); gl.uniform3fv(gl.getUniformLocation(P.p, 'uSw'), it.sway || [0, 0, 0]); gl.uniform3fv(gl.getUniformLocation(P.p, 'uHC'), it.center); gl.uniform1f(gl.getUniformLocation(P.p, 'uRoot'), it.root ?? -10); gl.bindTexture(gl.TEXTURE_2D, it.tex);
         gl.drawElements(gl.TRIANGLES, it.mesh.n, gl.UNSIGNED_SHORT, 0);
       }
     }

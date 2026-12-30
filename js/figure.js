@@ -96,6 +96,16 @@ export class Figure {
         bi: pack4(n, (r, o) => { if (isEye) r[o] = B.head; else for (let j = 0; j < 4; j++) r[o + j] = g.bi[o + j]; }),
         bw: pack4(n, (r, o) => { if (isEye) r[o] = 1; else for (let j = 0; j < 4; j++) r[o + j] = g.bw[o + j] / 255; }),
       };
+      if (!isEye) for (let i = 0; i < n; i++) {
+        const x = arrays.pos[i * 3], y = arrays.pos[i * 3 + 1], o = i * 4, bi = arrays.bi, bw = arrays.bw;
+        const f = .85 * Math.exp(-((x / .05) ** 2)) * clamp((y - .73) / .08, 0, 1) * clamp((.96 - y) / .06, 0, 1);
+        if (f < .01) continue;
+        let p = -1, low = o, moved = 0;
+        for (let j = o; j < o + 4; j++) { if (bi[j] === B.pelvis && bw[j] > 0) p = j; if (bw[j] < bw[low]) low = j; }
+        if (p < 0) { p = low; moved = bw[p]; bi[p] = B.pelvis; bw[p] = 0; }
+        for (let j = o; j < o + 4; j++) if ([B.thR, B.thL, B.hipR, B.hipL].includes(bi[j])) { moved += bw[j] * f; bw[j] *= 1 - f; }
+        bw[p] += moved;
+      }
       return { arrays, mesh: R.buffers(arrays, g.idx, ['pos', 'nor', 'col']), it: { ...one3(), fig: true, skinned: true, ...extra } };
     };
     const body = skinned(G.body, { shadow: true, mode: 0, tex: T.skin, texN: T.normal }); body.it.mesh = body.mesh;
@@ -118,6 +128,18 @@ export class Figure {
     ];
     const wears = [G.wear0, G.wear1, G.wear2].map((g) => { const w = skinned(g, { mode: 0, tex: T.skin, texN: T.normal }); w.it.mesh = w.mesh; return w; });
     this.wears = wears;
+    let top = -9; for (let i = 1; i < G.cards.pos.length; i += 3) top = Math.max(top, G.cards.pos[i] * 1e-4); this.hairRoot = top - .06;
+    const C = .035, grid = new Map(), bp = body.arrays.pos, key = (x, y, z) => x + ',' + y + ',' + z;
+    for (let i = 0; i < bp.length; i += 3) { const k = key(Math.floor(bp[i] / C), Math.floor(bp[i + 1] / C), Math.floor(bp[i + 2] / C)); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
+    for (const w of wears) {
+      const p = w.arrays.pos, col = w.arrays.col;
+      for (let i = 0; i < p.length / 3; i++) {
+        const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2]; let d = C * C;
+        for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of grid.get(key(Math.floor(x / C) + a, Math.floor(y / C) + b, Math.floor(z / C) + c)) || []) d = Math.min(d, (bp[j] - x) ** 2 + (bp[j + 1] - y) ** 2 + (bp[j + 2] - z) ** 2);
+        col[i * 4] = clamp((Math.sqrt(d) - .01) / .02, 0, 1);
+      }
+      R.refill(w.mesh, 'col', col);
+    }
     this.face = new Face(); this.faceKey = '';
     const lashPos = scaled(G.lash.pos, 1e-4);
     this.lash = { mesh: rigid[2].mesh, open: lashPos, shut: scaled(G.lash.shut, 1e-4), out: lashPos.slice() };
@@ -226,14 +248,19 @@ export class Figure {
 
   // soft tissue: damped springs that follow the bones, a little sag with gravity, breath and arm contact
   _soft(S, t, breath) {
-    const B0 = bind().S, dt = Math.min(.033, Math.max(0, t - (this.softT ?? t))); this.softT = t;
-    const R = [[S.sj[2], S.sq[2], B0.sj[2], [-.084, 1.265, .11], .008], [S.sj[2], S.sq[2], B0.sj[2], [.084, 1.265, .11], .008],
-      [S.O, S.qp, B0.O, [-.085, .89, -.11], .012], [S.O, S.qp, B0.O, [.085, .89, -.11], .012], [S.sj[1], S.sq[1], B0.sj[1], [0, 1.055, .085], .007]];
-    this.springs ||= []; const out = this.R.soft ||= { s: new Float32Array(15), cap: new Float32Array(32), fw: new Float32Array(3), air: new Float32Array(2) };
-    R.forEach(([j, q, j0, c, max], n) => {
+    const B0 = bind().S, dt = Math.min(.033, Math.max(0, t - (this.softT ?? t))); this.softT = t; this.dt = dt; this.sw ||= {};
+    const R = [[S.sj[2], S.sq[2], B0.sj[2], [-.084, 1.265, .11], .009, 340, 14], [S.sj[2], S.sq[2], B0.sj[2], [.084, 1.265, .11], .009, 340, 14],
+      [S.O, S.qp, B0.O, [-.085, .89, -.11], .016, 230, 10], [S.O, S.qp, B0.O, [.085, .89, -.11], .016, 230, 10], [S.sj[1], S.sq[1], B0.sj[1], [0, 1.055, .085], .010, 260, 12],
+      ...['R', 'L'].map((k) => [S.F[k].hip, S.F[k].qTh, B0.F[k].hip, [k === 'R' ? -.095 : .095, .66, -.02], .009, 360, 15])];
+    this.springs ||= []; const out = this.R.soft ||= { s: new Float32Array(21), cap: new Float32Array(32), fw: new Float32Array(3), air: new Float32Array(2), uKn: new Float32Array(6), uKp: new Float32Array(6), uKi: new Float32Array(6), ky: B0.F.R.knee[1] };
+    ['R', 'L'].forEach((k, n) => {
+      const f = S.F[k], u = V.norm(V.sub(f.hip, f.knee)), v = V.norm(V.sub(f.ankle, f.knee)), bend = clamp((V.dot(u, v) + .2) / .7, 0, 1);
+      out.uKn.set(f.knee, n * 3); out.uKp.set(V.scale(V.norm(V.sub(u, v)), bend), n * 3); out.uKi.set(V.norm(V.add(u, v)), n * 3);
+    });
+    R.forEach(([j, q, j0, c, max, K, C], n) => {
       const a = V.add(j, Q.rot(q, V.sub(c, j0))); let s = this.springs[n];
       if (!s || V.len(V.sub(s.x, a)) > .15) s = this.springs[n] = { x: a.slice(), v: [0, 0, 0] };
-      for (let k = 0; k < 2; k++) { const h = dt / 2; s.v = V.add(s.v, V.scale(V.sub(V.scale(V.sub(a, s.x), 320), V.scale(s.v, 14)), h)); s.x = V.add(s.x, V.scale(s.v, h)); }
+      for (let k = 0; k < 2; k++) { const h = dt / 2; s.v = V.add(s.v, V.scale(V.sub(V.scale(V.sub(a, s.x), K), V.scale(s.v, C)), h)); s.x = V.add(s.x, V.scale(s.v, h)); }
       let o = V.add(V.sub(s.x, a), V.scale(V.sub([0, -1, 0], Q.rot(q, [0, -1, 0])), max * .55));
       const l = V.len(o); if (l > max) o = V.scale(o, max / l); out.s.set(o, n * 3);
     });
@@ -241,7 +268,15 @@ export class Figure {
     for (const k of ['R', 'L']) { const h = S.H[k]; for (const [a, b, r] of [[h.elbow, h.wrist, .052], [h.sh, h.elbow, .048]]) { out.cap.set([...a, r, ...b, 0], i * 8); i++; } }
     out.fw.set(Q.rot(S.sq[2], [0, 0, 1]));
     const vac = (this.bandNow?.[1] || 0) > .5 ? 1 - breath : 0; this.vac = (this.vac || 0) + (vac - (this.vac || 0)) * Math.min(1, dt * 3);
+    out.tie ||= new Float32Array(6); out.tie.set(this._swing('top', S.sj[2], S.sq[2], 75, 4, .028, .022), 0); out.tie.set(this._swing('low', S.O, S.qp, 60, 3.5, .032, .028), 3);
     out.air[0] = breath - .35; out.air[1] = this.vac;
+  }
+
+  _swing(id, a, q, K, C, max, hang) {
+    let s = this.sw[id]; if (!s || V.len(V.sub(s.x, a)) > .2) s = this.sw[id] = { x: a.slice(), v: [0, 0, 0] };
+    for (let k = 0; k < 2; k++) { const h = this.dt / 2; s.v = V.add(s.v, V.scale(V.sub(V.scale(V.sub(a, s.x), K), V.scale(s.v, C)), h)); s.x = V.add(s.x, V.scale(s.v, h)); }
+    let o = V.sub(s.x, a); const l = V.len(o); if (l > max) o = V.scale(o, max / l);
+    return V.add(o, V.scale(V.sub([0, -1, 0], Q.rot(q, [0, -1, 0])), hang));
   }
 
   update(S, ctx) {
@@ -274,6 +309,7 @@ export class Figure {
         // head-rigid parts
         const fh = frames(S)[B.head], q = Q.mul(fh.q, conj(this.head0.q)), tr = V.sub(fh.p, Q.rot(q, this.head0.p));
         const ha = skinA > .002 ? skinA : .96;
+        P.rigid[1].sway = this._swing('hair', V.add(hc, Q.rot(hq, [0, -.05, -.02])), q, 85, 4.5, .038, .045); P.rigid[1].root = this.hairRoot;
         for (const it of P.rigid) { place(it, tr, q, one); it.alpha = ha; it.center = hc; items.push(it); }
       }
       if (layers.bone) {

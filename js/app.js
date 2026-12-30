@@ -6,6 +6,7 @@ import { buildAll, MUSCLE_IDS } from './poses.js';
 import { solve, blend, boundsOf } from './skeleton.js';
 import { SHAPES } from './hand.js';
 import { POSES, SEQ, BACK, MUSCLE_FA, BAND_FA, SECTIONS, TERMS, DIGDRAG, SAFETY } from './content.js';
+import { FLOWS, build } from './alchemist.js';
 import { closeupHTML, closeupClick } from './closeup.js';
 import { closeItems } from './palm3d.js';
 import { between, settle, calm } from './transition.js';
@@ -26,7 +27,7 @@ const ease = (t) => t * t * (3 - 2 * t);
 const ALL = buildAll();
 const swapLR = (o) => ({ R: o.L, L: o.R });
 function stepData(i) {
-  const st = SEQ[i], side = st.side || 'R', key = st.id + '@' + side, c = POSES[st.id], P = ALL[key];
+  const st = SEQ[i], side = st.side || 'R', key = st.id + '@' + side, c = st.c || POSES[st.id], P = ALL[key];
   const mirrored = side === 'L';
   const mus = {}; for (const id of MUSCLE_IDS) { let v = c.mus[id]; if (v == null) v = .1; if (!Array.isArray(v)) v = [v, v]; mus[id] = mirrored ? [v[1], v[0]] : v; }
   const pose = { ...P, mus, band: c.band.slice() };
@@ -134,7 +135,9 @@ const tags = [[tr('مولا', 'Mula'), '#59ff8c'], [tr('اودیانا', 'Uddiya
 const lab = document.createElement('div'); lab.id = 'clab'; lab.hidden = true; lab.innerHTML = `<span>${tr('تاکو', 'Taco')}</span><span>${tr('هیرو', 'Hero')}</span>`; document.body.appendChild(lab);
 // drawer
 $('#dset').insertAdjacentHTML('beforeend', `<label>${tr('مدت', 'Length')} <select id="optLen"><option value="full">${tr('کامل (حدود', 'Full (about')} ${fa(Math.round((HOLD + TRANS * STEPS.length) / 60))} ${tr('دقیقه', 'min')})</option><option value="15">${tr('فشرده (۱۵ دقیقه)', 'Short (15 min)')}</option></select></label>`);
-$('#optLen').onchange = (e) => { K = e.target.value === '15' ? K15 : 1; go(0, true); };
+const BASE = [...SEQ];
+for (const [k, f] of Object.entries(FLOWS)) $('#optLen').add(new Option(f[0], k));
+$('#optLen').onchange = (e) => { const v = e.target.value; setPlay(false); SEQ.splice(0, SEQ.length, ...(FLOWS[v] ? build(v, SECTIONS, POSES) : BASE)); const next = SEQ.map((_, i) => stepData(i)); for (const d of next) d.pose = settle(d.pose); STEPS.splice(0, STEPS.length, ...next); K = v === '15' ? K15 : 1; go(0, true); };
 {
   const ol = $('#dlist'); let sec = '';
   STEPS.forEach((d, i) => {
@@ -193,7 +196,7 @@ function frame(now) {
     A.t += dt; clock += dt;
     if (A.t >= stepDur(A.idx)) { if (A.idx < STEPS.length - 1 && A.auto) go(A.idx + 1); else if (A.idx >= STEPS.length - 1) { setPlay(false); $('#isTxt').textContent = tr('پایان', 'Done'); } else A.t = stepDur(A.idx) - .01; }
   }
-  const d = STEPS[A.idx], P = { ...currentPose(now) }; let S = calm(solve(P), A.idx, A.t / TRANS); lastSolve = S;
+  const d = STEPS[A.idx], P = { ...currentPose(now) }; const hop = d.c.bounce ?? (d.st.id.startsWith('hop') ? .022 : 0); if (hop && A.playing && A.t > TRANS) P.pel = [P.pel[0], P.pel[1] + hop * Math.abs(Math.sin(A.t * 7.5)), P.pel[2]]; let S = calm(solve(P), A.idx, A.t / TRANS); lastSolve = S;
   if (d.st.id === 'wristPrep') {   // slow wrist circles with a soft curl and release of the fingers
     const tt = now / 1000, amp = clamp(A.t - TRANS + 1, 0, 1), dirn = Math.floor(tt / 9) % 2 ? -1 : 1, k = .5 - .5 * Math.cos(tt * 1.3);
     const move = (h, sg) => ({ ...h, wr: h.wr + 38 * amp * Math.sin(tt * 1.7), dev: 18 * amp * sg * dirn * Math.cos(tt * 1.7), sh: h.sh.map((v, i) => v + (SHAPES.seed[i] - v) * k * amp) });
@@ -217,16 +220,18 @@ function frame(now) {
   fig.bandNow = [(ex || br.hold ? 1 : .4) * str(0), (ex ? 1 : .12) * str(1), (br.hold && !ex ? 1 : .12) * str(2)];
   if (Math.floor(now / 200) !== frame.h) { frame.h = Math.floor(now / 200);
     const top = MUSCLE_IDS.map((id) => { let v = Math.max(...mus[id]); if (fig.dd) v = Math.min(1, v * .7 + .55 * fig.dd.w(id)); return [id, v]; }).sort((a, b) => b[1] - a[1]).slice(0, 4);
-    hud.innerHTML = (fig.dd ? `<b>${cyc < 2 ? tr('دیگ: پنجه پایین و جلو', 'Dig: forefoot down and forward') : tr('درگ: کشش به عقب و بالا', 'Drag: pull back and up')}</b>` : '') + top.map(([id, v]) => `<div>${MUSCLE_FA[id]} ${fa(Math.round(v * 100))}${PCT}<i style="width:${v * 90}px;background:rgb(${actColor(v).map((x) => Math.round(x * 255))})"></i></div>`).join('') + tr(['گلوی باز', 'اودیانا (دنده‌ها بالا)', 'مولا (کف لگن)'], ['Open throat', 'Uddiyana (ribs up)', 'Mula (pelvic floor)']).map((n, i) => `<div style="opacity:${fig.bandNow[2 - i] > .5 ? 1 : .35}">${fig.bandNow[2 - i] > .5 ? '●' : '○'} ${n}</div>`).join('') + (d.c.back === 'taco' ? `<div>● ${tr('دست تاکو', 'Taco hand')}</div>` : ''); }
+    hud.innerHTML = (d.c.back === 'taco' ? `<b>● ${tr('دست تاکو فعال', 'Taco hand active')}</b>` : '') + (fig.dd ? `<b>${cyc < 2 ? tr('دیگ: پنجه پایین و جلو', 'Dig: forefoot down and forward') : tr('درگ: کشش به عقب و بالا', 'Drag: pull back and up')}</b>` : '') + top.map(([id, v]) => `<div>${MUSCLE_FA[id]} ${fa(Math.round(v * 100))}${PCT}<i style="width:${v * 90}px;background:rgb(${actColor(v).map((x) => Math.round(x * 255))})"></i></div>`).join('') + tr(['گلوی باز', 'اودیانا (دنده‌ها بالا)', 'مولا (کف لگن)'], ['Open throat', 'Uddiyana (ribs up)', 'Mula (pelvic floor)']).map((n, i) => `<div style="opacity:${fig.bandNow[2 - i] > .5 ? 1 : .35}">${fig.bandNow[2 - i] > .5 ? '●' : '○'} ${n}</div>`).join(''); }
   const face = A.focus === 4;          // the bandha glow would sit on the face
   const rest = EYES_CLOSED.includes(d.st.id) && A.t >= TRANS * .7;
-  const o = fig.update(S, { mood: { rest, breath: br.b, hold: br.hold, effort: Math.min(1, Math.max(0, (Math.max(...MUSCLE_IDS.map((id) => Math.max(...mus[id]))) - .6) / .3)) }, layers: face ? { ...A.layers, bandha: false } : A.layers, breath: br.b, t: now / 1000, mus, band, P, props: d.props, hold: br.hold, form: d.c.back, under: A.under });
+  const o = fig.update(S, { mood: { rest, breath: br.b * 1.5, hold: br.hold, effort: Math.min(1, Math.max(0, (Math.max(...MUSCLE_IDS.map((id) => Math.max(...mus[id]))) - .6) / .3)) }, layers: face ? { ...A.layers, bandha: false } : A.layers, breath: br.b, t: now / 1000, mus, band, P, props: d.props, hold: br.hold, form: d.c.back, under: A.under });
   // camera framing
   const b = boundsOf(S), ctr = V.scale(V.add(b.lo, b.hi), .5), ext = V.sub(b.hi, b.lo);
   const asp = renderer.canvas.clientWidth / Math.max(1, renderer.canvas.clientHeight);
-  const need = Math.max(ext[1] + .5, (Math.max(ext[0], ext[2]) + .5) / asp) * .5 / Math.tan(cam.fov / 2) * 1.12 + .15;
+  const open = A.sheetOpen, ch = renderer.canvas.clientHeight, top = $('#island').getBoundingClientRect().bottom, bot = $('#sheet').getBoundingClientRect().top;
+  const vis = clamp((bot - top) / ch, .6, 1), th2 = Math.tan(cam.fov / 2);
+  const need = open ? Math.max(ext[1] + .5, (Math.max(ext[0], ext[2]) + .5) / asp) * .5 / th2 * 1.12 + .15 : Math.max((ext[1] + .26) / vis, (Math.max(ext[0], ext[2]) + .18) / asp) * .5 / th2 * 1.02 + .1;
   cam.tdist = need * cam.zoom; cam.dist += (cam.tdist - cam.dist) * (cam.snap ? 1 : Math.min(1, dt * 3));
-  const tg = [ctr[0], Math.max(.1, ctr[1]) - cam.dist * (A.sheetOpen ? .17 : .01), ctr[2]]; cam.target = V.lerp(cam.target, tg, cam.snap ? 1 : Math.min(1, dt * 4));
+  const tg = [ctr[0], Math.max(.1, ctr[1]) + cam.dist * (open ? -.17 : ((top + bot) / 2 / ch - .5) * 2 * th2), ctr[2]]; cam.target = V.lerp(cam.target, tg, cam.snap ? 1 : Math.min(1, dt * 4));
   if (A.focus === 4) {          // face zoom: look from where the face is turned, then leave the angle to the finger
     cam.target = V.add(S.head, Q.rot(S.sq[5], [0, -.01, .02])); cam.dist = .66 * cam.zoom;
     if (A.faceAt !== A.idx) {

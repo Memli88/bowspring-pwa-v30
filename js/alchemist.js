@@ -1,0 +1,14 @@
+// pose, fa, en, [breath in,hold,out], both sides
+const M={sw:['seaweedSway','موج ستون فقرات','Spinal Wave'],rd:['humbleCat','رول‌داون مهره‌به‌مهره','Roll Down'],ft:['earthArms','ضربه روی فاشیا','Fascia Tapping'],lh:['hopNarrow','پرش ریز لنفاوی','Lymphatic Hops'],th:['hopWide','پرش چرخشی','Twisting Hops'],cc:['crissCross','مارش ضربدری','Cross Crawl'],da:['openArms','تاب دست‌های رها','Arm Swings'],gs:['horizonArms','تاب گلف','Golf Swing'],tt:['horizonArms','چرخش تنه','Trunk Twist'],fw:['crissCross','چرخش کامل فاشیا','Fascia Full Twist'],ff:['humbleCat','خم به جلو با نبض','Fold Pulses'],dd:['pantherPrep','راه رفتن در سگ سرپایین','Down Dog Walk'],cat:['catWave','گربه-گاو','Cat-Cow'],bf:['openLeg','پروانه','Butterfly'],cs:['wideStance','اسکوات قزاقی','Cossack Squat',0,1],sl:['sideBow','لانج پهلو','Side Lunge',0,1],bs:['wideStance','اسکوات باله','Ballet Squat'],hs:['wideStance','ایستادن اسب','Horse Stance'],ch:['springStep','صندلی','Chair'],jt:['hopWide','پرش و چرخش','Jump Twist'],bc:['crouchingCat','خزیدن حیوانی','Beast Crawl'],ac:['gluteBridge','میمون به خرچنگ','Ape to Crab'],bw:['seedPower','موج بدن','Body Wave'],db:['prayer','تنفس دیافراگمی','Diaphragmatic Breathing',[4,0,6]],vh:['earthArms','وکیوم (حبس پس از بازدم)','Vacuum Hold',[3,10,4]],nk:['springStep','نولی کریا (معده خالی)','Nauli Kriya',[3,10,4]],bof:['prayer','تنفس آتش','Breath of Fire',[1,0,1]],fl:['vVector','فلو بوسپرینگ','Bowspring Flow'],br:['vVector','کشش بوسپرینگ','Bowspring Reach'],tr:['warrior3','تعادل (درخت)','Balance',0,1],sh:['prayer','شامباوی + مولا بندا','Shambhavi']};
+const open='sw30 rd30 ft30', mob='gs30 tt30 fw40 ff25 dd25', core='db20 vh30 nk60 bof40', end='fl40 br20 tr30 sh30';
+export const FLOWS={
+ recovery:['کیمیاگر صبح · ریکاوری',['فاشیا و اعصاب','ft40 sw40 rd40'],['پمپ لنف ملایم','lh30 da30 cc30'],['تحرک ملایم','tt30 ff30 dd30 cat40'],['بازکردن لگن','hs30 sl30 bf40'],['تنفس و مرکز','db40 vh30'],['پایان','br30 tr30 sh40']],
+ energy:['کیمیاگر صبح · انرژی',['ریست اعصاب',open],['پمپ لنف','lh30 th30 cc30 da30'],['تحرک مارپیچی',mob],['بازکردن لگن','cs40 sl30 bs30 hs30 ch20'],['فلوی حیوانی','bc45 ac45 bw30'],['تنفس و مرکز',core],['یکپارچه‌سازی',end]],
+ power:['کیمیاگر صبح · قدرت',['ریست اعصاب',open],['لنف و پرش','lh30 th30 cc30 da30 jt30'],['تحرک مارپیچی',mob],['لگن قدرتی','cs50 sl30 bs30 hs50 ch20'],['فلوی حیوانی','bc70 ac60 bw50'],['تنفس و مرکز',core],['یکپارچه‌سازی',end]]};
+export function build(key,SECTIONS,POSES){
+ const out=[];
+ FLOWS[key].slice(1).forEach(([name,list],n)=>{SECTIONS['al'+n]=name;
+  for(const t of list.split(' ')){const [,k,d]=t.match(/([a-z]+)(\d+)/),[id,fa,en,breath,both]=M[k];
+   for(const side of both?['R','L']:['R'])out.push({id,side:both?side:undefined,sec:'al'+n,c:{...POSES[id],fa,en,bounce:{lh:.022,th:.028,jt:.04}[k]||0,hold:d/(both?2:1)-4,...(breath?{breath}:{})}});}});
+ return out;
+}
