@@ -6,7 +6,7 @@ import { buildAll, MUSCLE_IDS } from './poses.js';
 import { solve, blend, boundsOf } from './skeleton.js';
 import { SHAPES } from './hand.js';
 import { POSES, SEQ, BACK, MUSCLE_FA, BAND_FA, SECTIONS, TERMS, DIGDRAG, SAFETY } from './content.js';
-import { FLOWS, build } from './alchemist.js';
+import { FLOWS, build, animate } from './alchemist.js';
 import { closeupHTML, closeupClick } from './closeup.js';
 import { closeItems } from './palm3d.js';
 import { between, settle, calm } from './transition.js';
@@ -42,7 +42,8 @@ const TRANS = 4;
 const HOLD = STEPS.reduce((a, d) => a + d.c.hold, 0);
 const K15 = (900 - TRANS * STEPS.length) / HOLD;   // compressed 15-minute option
 let K = 1;   // default: every pose held for its full time
-const stepDur = (i) => TRANS + STEPS[i].c.hold * K;
+const trans = (i) => STEPS[i]?.c.tr ?? TRANS;
+const stepDur = (i) => trans(i) + STEPS[i].c.hold * (STEPS[i].c.move ? 1 : K);
 // ---------------- state ----------------
 const S0 = { idx: 0, t: 0, playing: false, layers: { skin: true, muscle: true, bone: false, bandha: true, skinAlpha: 1 }, tab: 'limbs', sound: true, auto: true, sheetOpen: false };
 const A = S0;
@@ -79,8 +80,8 @@ const cam = { yaw: 38, pit: 14, dist: 3, target: [0, .5, 0], fov: .62, zoom: 1, 
 // ---------------- timeline ----------------
 function currentPose(now) {
   const s = STEPS[A.idx], prev = A.idx > 0 ? STEPS[A.idx - 1] : s;
-  if (A.t < TRANS && A.idx > 0 || (A.idx === 0 && A.t < 1.5)) { const via = s.st.via ? STEPS.find((d) => d.st.id === s.st.via).pose : null;   // change sides or legs through a safe in-between shape
-    return A.idx === 0 ? s.pose : between(prev.pose, s.pose, clamp(A.t / TRANS, 0, 1), A.idx, via); }
+  if (A.t < trans(A.idx) && A.idx > 0 || (A.idx === 0 && A.t < 1.5)) { const via = s.st.via ? STEPS.find((d) => d.st.id === s.st.via).pose : null;   // change sides or legs through a safe in-between shape
+    return A.idx === 0 ? s.pose : between(prev.pose, s.pose, clamp(A.t / trans(A.idx), 0, 1), prev.key + '>' + s.key, via); }
   return s.pose;
 }
 function breathAt(s, tt) {
@@ -137,12 +138,12 @@ const lab = document.createElement('div'); lab.id = 'clab'; lab.hidden = true; l
 $('#dset').insertAdjacentHTML('beforeend', `<label>${tr('مدت', 'Length')} <select id="optLen"><option value="full">${tr('کامل (حدود', 'Full (about')} ${fa(Math.round((HOLD + TRANS * STEPS.length) / 60))} ${tr('دقیقه', 'min')})</option><option value="15">${tr('فشرده (۱۵ دقیقه)', 'Short (15 min)')}</option></select></label>`);
 const BASE = [...SEQ];
 for (const [k, f] of Object.entries(FLOWS)) $('#optLen').add(new Option(f[0], k));
-$('#optLen').onchange = (e) => { const v = e.target.value; setPlay(false); SEQ.splice(0, SEQ.length, ...(FLOWS[v] ? build(v, SECTIONS, POSES) : BASE)); const next = SEQ.map((_, i) => stepData(i)); for (const d of next) d.pose = settle(d.pose); STEPS.splice(0, STEPS.length, ...next); K = v === '15' ? K15 : 1; go(0, true); };
+$('#optLen').onchange = (e) => { const v = e.target.value; setPlay(false); SEQ.splice(0, SEQ.length, ...(FLOWS[v] ? [BASE[0], ...build(v, SECTIONS, ALL)] : BASE)); const next = SEQ.map((_, i) => stepData(i)); for (const d of next) d.pose = settle(d.pose); STEPS.splice(0, STEPS.length, ...next); K = v === '15' ? K15 : 1; go(0, true); };
 {
   const ol = $('#dlist'); let sec = '';
   STEPS.forEach((d, i) => {
     if (d.st.sec !== sec) { sec = d.st.sec; ol.insertAdjacentHTML('beforeend', `<li class="sec">${SECTIONS[sec]}</li>`); }
-    ol.insertAdjacentHTML('beforeend', `<li data-i="${i}"><span class="n">${fa(i + 1)}</span><span>${EN ? d.c.en : d.c.fa}${d.st.side ? ` (${sideWord(d.side)})` : ''}</span><span class="s">${fa(Math.round(stepDur(i)))}${tr('ث', 's')}</span></li>`);
+    ol.insertAdjacentHTML('beforeend', `<li data-i="${i}"><span class="n">${fa(i + 1)}</span><span>${EN ? d.c.en : d.c.fa}${d.st.side ? ` (${sideWord(d.side)})` : ''}</span><span class="s">${d.c.move ? Math.floor(STEPS.slice(0, i).reduce((a, _, j) => a + stepDur(j), 0) / 60) + ':' + String(Math.floor(STEPS.slice(0, i).reduce((a, _, j) => a + stepDur(j), 0) % 60)).padStart(2, '0') + ' · ' : ''}${fa(Math.round(stepDur(i)))}${tr('ث', 's')}</span></li>`);
   });
   ol.addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) { $('#drawer').hidden = true; go(+li.dataset.i); } });
   $('#btnMenu').onclick = () => { $('#drawer').hidden = false; ol.querySelector('.cur')?.scrollIntoView({ block: 'center' }); };
@@ -172,8 +173,8 @@ $('#layers').onclick = (e) => {
 { // outfit (sport set, silver bikini, burgundy set) and backdrop (dark or grey), remembered on this device
   const get = (k) => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-  fig.outfit = get('outfit') % 3; renderer.gray = get('backdrop') === 1; $('#backdrop').classList.toggle('on', renderer.gray);
-  $('#outfit').addEventListener('click', () => { fig.outfit = (fig.outfit + 1) % 3; set('outfit', fig.outfit); });
+  fig.outfit = get('outfit') % 4; renderer.gray = get('backdrop') === 1; $('#backdrop').classList.toggle('on', renderer.gray);
+  $('#outfit').addEventListener('click', () => { fig.outfit = (fig.outfit + 1) % 4; set('outfit', fig.outfit); });
   $('#backdrop').addEventListener('click', () => { renderer.gray = !renderer.gray; $('#backdrop').classList.toggle('on', renderer.gray); set('backdrop', renderer.gray ? 1 : 0); });
 }
 $('#skinA').oninput = (e) => A.layers.skinAlpha = e.target.value / 100;
@@ -191,24 +192,29 @@ try { makeIcon(); } catch (e) { }
 let prevT = performance.now(), fpsAcc = 0;
 function frame(now) {
   const dt = Math.min(.05, (now - prevT) / 1000); prevT = now; fpsAcc += dt;
-  if (!A.playing && A.preview && A.t < TRANS) A.t = Math.min(TRANS, A.t + dt);   // browsing while paused still moves into the chosen pose
+  if (!A.playing && A.preview && A.t < trans(A.idx)) A.t = Math.min(trans(A.idx), A.t + dt);   // browsing while paused still moves into the chosen pose
   if (A.playing) {
     A.t += dt; clock += dt;
     if (A.t >= stepDur(A.idx)) { if (A.idx < STEPS.length - 1 && A.auto) go(A.idx + 1); else if (A.idx >= STEPS.length - 1) { setPlay(false); $('#isTxt').textContent = tr('پایان', 'Done'); } else A.t = stepDur(A.idx) - .01; }
   }
-  const d = STEPS[A.idx], P = { ...currentPose(now) }; const hop = d.c.bounce ?? (d.st.id.startsWith('hop') ? .022 : 0); if (hop && A.playing && A.t > TRANS) P.pel = [P.pel[0], P.pel[1] + hop * Math.abs(Math.sin(A.t * 7.5)), P.pel[2]]; let S = calm(solve(P), A.idx, A.t / TRANS); lastSolve = S;
+  const d = STEPS[A.idx], P = { ...currentPose(now) }; const hop = d.c.bounce ?? (d.st.id.startsWith('hop') ? .022 : 0); if (hop && A.playing && A.t > trans(A.idx)) P.pel = [P.pel[0], P.pel[1] + hop * Math.abs(Math.sin(A.t * 7.5)), P.pel[2]]; let S = calm(solve(P), A.idx, A.t / trans(A.idx)); lastSolve = S;
   if (d.st.id === 'wristPrep') {   // slow wrist circles with a soft curl and release of the fingers
-    const tt = now / 1000, amp = clamp(A.t - TRANS + 1, 0, 1), dirn = Math.floor(tt / 9) % 2 ? -1 : 1, k = .5 - .5 * Math.cos(tt * 1.3);
+    const tt = now / 1000, amp = clamp(A.t - trans(A.idx) + 1, 0, 1), dirn = Math.floor(tt / 9) % 2 ? -1 : 1, k = .5 - .5 * Math.cos(tt * 1.3);
     const move = (h, sg) => ({ ...h, wr: h.wr + 38 * amp * Math.sin(tt * 1.7), dev: 18 * amp * sg * dirn * Math.cos(tt * 1.7), sh: h.sh.map((v, i) => v + (SHAPES.seed[i] - v) * k * amp) });
     P.H = { R: move(P.H.R, 1), L: move(P.H.L, -1) }; S = solve(P); lastSolve = S;
   }
   if (d.st.id === 'seaweedSway') {   // ribs slide side to side under arms that stay where they are
-    const w = Math.sin(now / 1000 * 1.25) * clamp(A.t - TRANS + 1, 0, 1) * clamp(stepDur(A.idx) - A.t, 0, 1), sp = P.sp.slice();
+    const w = Math.sin(now / 1000 * 1.25) * clamp(A.t - trans(A.idx) + 1, 0, 1) * clamp(stepDur(A.idx) - A.t, 0, 1), sp = P.sp.slice();
     for (const i of [1, 4]) sp[i] += w * 7;
     for (const i of [7, 10]) sp[i] -= w * 8;
     P.sp = sp; P.pel = [P.pel[0] + w * .032, P.pel[1], P.pel[2]]; S = solve(P); lastSolve = S;
   }
-  const br = breathAt(d, A.playing ? Math.max(0, A.t - TRANS) : now / 1000);
+  let br = breathAt(d, A.playing ? Math.max(0, A.t - trans(A.idx)) : now / 1000);
+  const fx = { b: br.b, ph: br.ph, left: br.left };
+  if (d.c.move && A.t >= trans(A.idx)) {
+    const Pm = animate(d, P, A.playing ? A.t - trans(A.idx) : now / 1000 % d.c.hold, fx, d.c.hold); Object.assign(P, Pm); S = solve(P); lastSolve = S;
+    br = { ...br, b: fx.b, ph: fx.ph, left: fx.left, hold: fx.ph === 'hold' };
+  }
   // mus/band interpolate through P already (blend handles mus + band); during hold use step data
   const mus = P.mus, band = P.band.slice();
   const cyc = (now / 1000) % 4, env = (x) => x > 0 && x < 1.7 ? Math.sin(Math.PI * x / 1.7) : 0;
@@ -218,12 +224,14 @@ function frame(now) {
   if (fig.dd) { const f = Q.rot(P.pq, [0, 0, 1]), z = fig.dd.dig - fig.dd.drag; P.pel = [P.pel[0] + f[0] * z * .022, P.pel[1] - z * .016, P.pel[2] + f[2] * z * .022, ...P.pel.slice(3)]; S = solve(P); lastSolve = S; }
   const ex = br.ph === 'out', str = (i) => .55 + .45 * Math.min(1, band[i]);
   fig.bandNow = [(ex || br.hold ? 1 : .4) * str(0), (ex ? 1 : .12) * str(1), (br.hold && !ex ? 1 : .12) * str(2)];
+  if (fx.band) fig.bandNow = fx.band;
+  fig.ab = fx.ab || null; fig.br360 = fx.ab ? fx.b * .4 : br.b; fig.lid = fx.lid || 0;
   if (Math.floor(now / 200) !== frame.h) { frame.h = Math.floor(now / 200);
     const top = MUSCLE_IDS.map((id) => { let v = Math.max(...mus[id]); if (fig.dd) v = Math.min(1, v * .7 + .55 * fig.dd.w(id)); return [id, v]; }).sort((a, b) => b[1] - a[1]).slice(0, 4);
-    hud.innerHTML = (d.c.back === 'taco' ? `<b>● ${tr('دست تاکو فعال', 'Taco hand active')}</b>` : '') + (fig.dd ? `<b>${cyc < 2 ? tr('دیگ: پنجه پایین و جلو', 'Dig: forefoot down and forward') : tr('درگ: کشش به عقب و بالا', 'Drag: pull back and up')}</b>` : '') + top.map(([id, v]) => `<div>${MUSCLE_FA[id]} ${fa(Math.round(v * 100))}${PCT}<i style="width:${v * 90}px;background:rgb(${actColor(v).map((x) => Math.round(x * 255))})"></i></div>`).join('') + tr(['گلوی باز', 'اودیانا (دنده‌ها بالا)', 'مولا (کف لگن)'], ['Open throat', 'Uddiyana (ribs up)', 'Mula (pelvic floor)']).map((n, i) => `<div style="opacity:${fig.bandNow[2 - i] > .5 ? 1 : .35}">${fig.bandNow[2 - i] > .5 ? '●' : '○'} ${n}</div>`).join(''); }
+    hud.innerHTML = (fx.note ? `<b>● ${fx.note}</b>` : '') + (d.c.back === 'taco' ? `<b>● ${tr('دست تاکو فعال', 'Taco hand active')}</b>` : '') + (fig.dd ? `<b>${cyc < 2 ? tr('دیگ: پنجه پایین و جلو', 'Dig: forefoot down and forward') : tr('درگ: کشش به عقب و بالا', 'Drag: pull back and up')}</b>` : '') + top.map(([id, v]) => `<div>${MUSCLE_FA[id]} ${fa(Math.round(v * 100))}${PCT}<i style="width:${v * 90}px;background:rgb(${actColor(v).map((x) => Math.round(x * 255))})"></i></div>`).join('') + tr(['گلوی باز', 'اودیانا (دنده‌ها بالا)', 'مولا (کف لگن)'], ['Open throat', 'Uddiyana (ribs up)', 'Mula (pelvic floor)']).map((n, i) => `<div style="opacity:${fig.bandNow[2 - i] > .5 ? 1 : .35}">${fig.bandNow[2 - i] > .5 ? '●' : '○'} ${n}</div>`).join(''); }
   const face = A.focus === 4;          // the bandha glow would sit on the face
-  const rest = EYES_CLOSED.includes(d.st.id) && A.t >= TRANS * .7;
-  const o = fig.update(S, { mood: { rest, breath: br.b * 1.5, hold: br.hold, effort: Math.min(1, Math.max(0, (Math.max(...MUSCLE_IDS.map((id) => Math.max(...mus[id]))) - .6) / .3)) }, layers: face ? { ...A.layers, bandha: false } : A.layers, breath: br.b, t: now / 1000, mus, band, P, props: d.props, hold: br.hold, form: d.c.back, under: A.under });
+  const rest = EYES_CLOSED.includes(d.st.id) && A.t >= trans(A.idx) * .7;
+  const o = fig.update(S, { mood: { rest, lid: fig.lid, breath: br.b * 1.5, hold: br.hold, effort: Math.min(1, Math.max(0, (Math.max(...MUSCLE_IDS.map((id) => Math.max(...mus[id]))) - .6) / .3)) }, layers: face ? { ...A.layers, bandha: false } : A.layers, breath: br.b, t: now / 1000, mus, band, P, props: d.props, hold: br.hold, form: d.c.back, under: A.under });
   // camera framing
   const b = boundsOf(S), ctr = V.scale(V.add(b.lo, b.hi), .5), ext = V.sub(b.hi, b.lo);
   const asp = renderer.canvas.clientWidth / Math.max(1, renderer.canvas.clientHeight);
@@ -238,7 +246,7 @@ function frame(now) {
       const f = Q.rot(S.sq[5], [0, 0, 1]), u = Q.rot(S.sq[5], [0, 1, 0]), k = f[1] > 0 ? -1 : 1;   // lying: come from the chin side (face up) or the crown side (face down)
       const d = Math.hypot(f[0], f[2]) > .45 ? f : [u[0] * k, 0, u[2] * k];
       cam.yaw = Math.atan2(d[0], d[2]) / Math.PI * 180 + 18; cam.pit = clamp(Math.asin(clamp(f[1], -1, 1)) / Math.PI * 180 + 4, -38, 62);
-      if (A.t >= TRANS - .05 || !A.playing) A.faceAt = A.idx;          // keep following until the body has arrived
+      if (A.t >= trans(A.idx) - .05 || !A.playing) A.faceAt = A.idx;          // keep following until the body has arrived
     }
   } else if (A.focus === 3) { cam.target = S.sj[2]; cam.dist = 1.35 * cam.zoom; } else if (A.focus) { const q = A.focus === 1 ? S.H.R : S.F.R; cam.target = V.add(A.focus === 1 ? q.wrist : q.ankle, Q.rot(A.focus === 1 ? q.qHand : q.qFoot, [0, 0, .06])); cam.dist = .62 * cam.zoom; }
   const ya = cam.yaw * Math.PI / 180, pa = cam.pit * Math.PI / 180;
@@ -277,7 +285,7 @@ lastSolve = solve(STEPS[0].pose); ui(); A.t = 1.5;
 try {
   const r = JSON.parse(sessionStorage.getItem('resume')); sessionStorage.removeItem('resume');
   if (r) {
-    if (r.len === '15') { $('#optLen').value = r.len; K = K15; }
+    if (r.len !== 'full') { $('#optLen').value = r.len; $('#optLen').onchange({ target: $('#optLen') }); }
     A.sound = $('#optSound').checked = r.sound; A.auto = $('#optAuto').checked = r.auto;
     A.idx = clamp(r.idx, 0, STEPS.length - 1); A.t = A.idx ? TRANS : 1.5;
     $(`#tabs [data-t="${r.tab}"]`).click(); if (r.open) $('#grab').click(); ui();

@@ -62,7 +62,7 @@ const SUPINE = { pel: [0, .11, 0], q: eu(180, -90, 0) };
 const supineSP = () => SP({ lum: -6, thor: 2, neck: 2 });
 const supineFoot = () => ({ p: [.13, 0, -.48], o: [180, 0, 0], pole: [0, 1, 0] });   // lying yawed 180°, the right side is +X
 const PANTHER = { pel: [0, .12, -.24], q: eu(0, 84, 0) };
-const PRAYER = { pel: [0, .215, -.24], q: eu(0, 4, 0) };
+const PRAYER = { pel: [0, .245, -.24], q: eu(0, 4, 0) };
 const TWISTSIT = { pel: [.08, .12, -.24], q: comp(['y', -45], ['x', 40]) };
 const LEGUP = { pel: [.045, .815, -.07], q: eu(0, 14, 0) };
 // RAW poses: only the RIGHT-lead (or symmetric) version is authored.
@@ -195,7 +195,7 @@ const RAW = {
     RF: { p: [-.15, 0, -.51], o: [0, 80, 0], pole: [-.36, -.93, .2] },
   },
   gluteBridge: {
-    sym: true, pel: [0, .36, 0], q: comp(['y', 180], ['x', -120]), sp: SP({ lum: -8, thor: 6, neck: 10, head: 0 }),
+    sym: true, pel: [0, .33, 0], q: comp(['y', 180], ['x', -124]), sp: SP({ lum: -8, thor: 6, neck: 10, head: 0 }),
     RH: { p: [.28, 0, -.146], o: [180, 0, 0], pole: [.5, .2, 0], sh: soft() },
     RF: { p: [.10, 0, -.52], o: [180, 0, 0], pole: [0, 1, .3] },
   },
@@ -246,7 +246,7 @@ const RAW = {
     RH: { p: [-.21, 0, .49], pole: [-.4, 0, -1] },
     LH: { p: [.21, 0, .49], pole: [.4, 0, -1] },
     RF: legAt(PIGEON.pel, PIGEON.q, 'R', [.07, .055, .15], [-.274, .055, .373], { pf: 50, o: [90, 0, 0] }),
-    LF: legAt(PIGEON.pel, PIGEON.q, 'L', [.09, .05, -.827], [.09, -.2, -.40], { pf: 88, o: [180, 0, 0] }),
+    LF: legAt(PIGEON.pel, PIGEON.q, 'L', [.09, .05, -.827], [.09, -.2, -.40], { pf: 82, o: [180, 0, 0], fn: [0, -1, 0] }),
   },
   // Enhanced Seed Hands standing for fascia power
   seedPower: {   // standing, arms forward, palms facing each other
@@ -286,8 +286,8 @@ const RAW = {
   },
   // ========== shoulders on the mat ==========
   wishbone: {   // lunge on the back knee; the front-side hand crosses over to hold the other forearm
-    noFit: true, pel: [0, .455, -.22], q: eu(0, 100, 0), sp: SP({ lum: -12, thor: -8, neck: -6, head: -4, lr: -10, tr: -14, nr: -8, hr: -8 }),
-    RF: { p: [-.27, 0, .14], o: [-14, 0, 0], pole: [-.7, .35, 1] },
+    noFit: true, pel: [0, .455, -.22], q: eu(0, 93, 0), sp: SP({ lum: -12, thor: -8, neck: -6, head: -4, lr: -2, tr: -8, nr: -4, hr: -4 }),
+    RF: { p: [-.27, 0, .14], o: [-10, 0, 0], pole: [-.3, .35, 1] },
     LF: { p: [.12, 0, -.62], o: [0, 75, 0], pole: [0, -.9, .35] },
     LH: { p: [.13, 0, .37], o: [8, 0, 0], pole: [.6, .2, -.6] },
     after: (P) => {
@@ -316,19 +316,29 @@ const RAW = {
   openLeg: {   // knee lifted and opened to the side, shin crossing toward the midline, hand holding it
     noFit: true, pel: LEGUP.pel, q: LEGUP.q, sp: standSP(),
     LF: { p: [.05, 0, .02], pole: [.08, 0, 1] },
-    RF: legAt(LEGUP.pel, LEGUP.q, 'R', [-.03, .62, .12], [-.29, .84, .30], { pf: 30 }),
+    RF: legAt(LEGUP.pel, LEGUP.q, 'R', [-.47, .62, .10], [-.25, .92, .29], { pf: 12, te: 28, fn: [-1, .15, .45] }),   // ankle wider than the knee, foot turned out (taco)
     LH: mirrorHand(both([.85, .02, .50], [.80, .28, .52], { palm: [0, -1, 0] })),
-    after: (P) => {
-      const S = solve(P);
-      reach(P, 'R', V.add(V.lerp(S.F.R.knee, S.F.R.ankle, .18), [-.04, .05, 0]), { pole: [-1, .2, -.4], palm: [.4, -1, 0], sh: globe() }, .05);
+    after: (P) => {   // hand takes the outside of the shin just below the knee, fingers wrapping round it, drawing the leg outward
+      const F = solve(P).F.R, ax = V.norm(V.sub(F.ankle, F.knee));
+      const out = V.norm(V.sub([-1, 0, 0], V.scale(ax, -ax[0]))), tip = V.norm([.25, -.65, .72]);
+      const at = V.add(V.lerp(F.knee, F.ankle, .2), V.sub(V.scale(out, .055), V.scale(tip, .045)));
+      reach(P, 'R', at, { pole: [-1, .1, -.3], palm: V.scale(out, -1), sh: globe() });
+      aimFingers(P, 'R', out, tip);
     },
   },
+  sunWave: sunKey(0, -.03, {}, [.25, .95, .1], [.05, 1, .05], [1, 0, 0], [0, 1, 0]),
+  sunW1: sunKey(55, -.09, {}, [1, .1, 0], [1, .2, .05], [-1, 0, 0], [0, 1, 0]),
+  sunW2: sunKey(105, -.15, { lum: 2, thor: 14, neck: 6, head: 8 }, [.85, .35, .4], [.8, .4, .45], [-1, 0, 0], [0, 1, 0]),
+  sunW3: sunKey(105, -.15, { lum: 2, thor: 14, neck: 6, head: 8 }, [.3, .3, .9], [-.3, .3, .9], null, null, .27),
+  sunW4: sunKey(55, -.09, {}, [.3, -.8, .4], [-.6, .3, .7], null, null, .18),
+  sunW5: sunKey(0, -.03, {}, [.3, -.9, .2], [-.6, .4, .7], null, null, .16),
+  sunW6: sunKey(-4, -.02, { lum: -15, thor: -20, neck: -4, head: -10 }, [.95, -.25, -.2], [1, -.25, -.05], [0, 0, -1], [0, -1, 0]),
   infinityLeg: {   // thigh forward at hip height, shin hanging, pointed foot beside the standing knee
     noFit: true, pel: LEGUP.pel, q: LEGUP.q, sp: standSP(),
     LF: { p: [.055, 0, .01], pole: [.08, 0, 1] },
-    RF: legAt(LEGUP.pel, LEGUP.q, 'R', [-.025, .52, .13], [-.12, .84, .35], { pf: 55 }),
-    RH: arm([.22, -.80, .56], [.06, .50, .86], { palm: [0, 1, 0], wr: 8, sh: rest() }),
-    LH: mirrorHand(arm([.22, -.80, .56], [.06, .50, .86], { palm: [0, 1, 0], wr: 8, sh: rest() })),
+    RF: legAt(LEGUP.pel, LEGUP.q, 'R', [.06, .54, .25], [-.02, .84, .36], { pf: 65, fn: [0, 0, 1] }),   // knee straight ahead, sole on the front of the standing knee
+    RH: both([.10, .22, .97], [.02, 1, .05], { palm: [0, 0, -1] }),   // chin-up bar arms, seed hands
+    LH: mirrorHand(both([.10, .22, .97], [.02, 1, .05], { palm: [0, 0, -1] })),
   },
   // ========== standing finale ==========
   crescent: {   // side bend with ecstasy arm on top, lower hand on the leg
@@ -367,8 +377,8 @@ const RAW = {
   },
   prayer: {   // sitting on the heels, palms together before the heart, fingers pointing up
     noFit: true, pel: PRAYER.pel, q: PRAYER.q, sp: SP({ lum: -12, thor: -10, neck: 4, head: 8 }),
-    RF: legAt(PRAYER.pel, PRAYER.q, 'R', [-.09, .048, -.26], [-.11, .055, .16], { pf: 80 }),
-    LF: legAt(PRAYER.pel, PRAYER.q, 'L', [.09, .048, -.26], [.11, .055, .16], { pf: 80 }),
+    RF: legAt(PRAYER.pel, PRAYER.q, 'R', [-.09, .095, -.26], [-.11, .055, .16], { pf: 60, fn: [0, -1, 0] }),
+    LF: legAt(PRAYER.pel, PRAYER.q, 'L', [.09, .095, -.26], [.11, .055, .16], { pf: 60, fn: [0, -1, 0] }),
     after: (P) => {
       const c = solve(P).sj[3];
       for (const [k, sg] of [['R', -1], ['L', 1]]) {
@@ -413,3 +423,37 @@ export function buildAll() {
   return out;
 }
 export { RAW };
+
+// ---- Sunrise Wave: 15 s looping flow (fold on the exhale, rise in namaste, open the chest) ----
+function sunKey(th, z, sp, ua, fa, back, tip, d) {
+  const c = Math.cos(th * D2R), n = Math.sin(th * D2R);
+  const w = (v, s) => [s * v[0], v[1] * c - v[2] * n, v[1] * n + v[2] * c];
+  return {
+    noFit: true, sym: true, wing: [0, 0], pel: [0, .815 - Math.max(0, th) * .0003, z], q: eu(0, th, 0), sp: Object.keys(sp).length ? SP(sp) : standSP(),
+    RF: { p: [-.07, 0, .01], pole: [-.08, 0, 1] }, RH: both(ua, fa, { palm: back ? back.map((x) => -x) : [-1, 0, 0] }),
+    after: (P) => {
+      const chest = solve(P).sj[3];
+      for (const [k, s] of [['R', -1], ['L', 1]]) {
+        if (d) { reach(P, k, [s * .02, chest[1] - n * d, chest[2] + c * d], { pole: [s, -.5, -.2], palm: [-s, 0, 0], sh: seed() }); aimFingers(P, k, [s, 0, 0], w([0, 1, 0], s)); }
+        else aimFingers(P, k, w(back, s), w(tip, s));
+      }
+    },
+  };
+}
+const SUN_T = [0, 2, 4, 5.2, 7.2, 9.2, 11.2, 13.2, 15], SUN_N = ['sunWave', 'sunW1', 'sunW2', 'sunW3', 'sunW4', 'sunW5', 'sunW6', 'sunW6', 'sunWave'];
+let sunKF;
+function spline(a, b, c, d, u, k0, k1) {   // cubic Hermite (Catmull-Rom tangents) over every number in a pose
+  if (typeof b === 'number') { const u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * b + (u3 - 2 * u2 + u) * (c - a) * k0 + (3 * u2 - 2 * u3) * c + (u3 - u2) * (d - b) * k1; }
+  if (Array.isArray(b)) return b.map((v, i) => spline(a[i], v, c[i], d[i], u, k0, k1));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, spline(a[k], b[k], c[k], d[k], u, k0, k1)]));
+  return u < .5 ? b : c;
+}
+export function sunriseMove(P, t, fx) {
+  if (!sunKF) { const A = buildAll(); sunKF = SUN_N.map((x) => A[x + '@R']); }
+  const x = t % 15, i = SUN_T.findIndex((v, j) => x >= v && x < SUN_T[j + 1]), T = SUN_T, len = T[i + 1] - T[i];
+  const prev = i ? i - 1 : 7, next = i < 7 ? i + 2 : 1, k0 = len / (T[i + 1] - (i ? T[i - 1] : T[7] - 15)), k1 = len / ((i < 7 ? T[i + 2] : T[1] + 15) - T[i]);
+  for (const key of ['pel', 'pq', 'sp', 'wing', 'H', 'F']) P[key] = spline(sunKF[prev][key], sunKF[i][key], sunKF[i + 1][key], sunKF[next][key], (x - T[i]) / len, k0, k1);
+  const m = Math.hypot(...P.pq); P.pq = P.pq.map((v) => v / m);
+  const sm = (v) => v * v * (3 - 2 * v);
+  Object.assign(fx, x < 5.2 ? { ph: 'out', b: 1 - sm(x / 5.2), left: 5.2 - x } : x < 13.2 ? { ph: 'in', b: sm((x - 5.2) / 8), left: 13.2 - x } : { ph: 'hold', b: 1, left: 15 - x });
+}

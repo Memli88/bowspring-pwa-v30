@@ -72,7 +72,7 @@ export class Figure {
     this.mDisc = R.mesh(disc(1, 24, 0));
     this.blobs = Array.from({ length: 24 }, () => mi(this.mDisc, { unlit: true, color: [0, 0, 0], alpha: .12, layer: 'ground', zwrite: false }));
     this.bolster = mi(R.mesh(loft([-.5, -.46, -.3, 0, .3, .46, .5].map((y, i) => ({ y: y * .5, rx: [.02, .06, .085, .09, .085, .06, .02][i], rz: [.02, .06, .085, .09, .085, .06, .02][i], c: [.5, .35, .3] })), 20)), { color: [.62, .42, .34], wrap: .4, spec: .05 });
-    this.sprites = new SpriteBatch(220);
+    this.sprites = new SpriteBatch(460);
     this.musU = new Float32Array(48 * 4);
     this.parts = null;
     const url = (f) => new URL('../assets/' + f, import.meta.url).href;
@@ -106,6 +106,19 @@ export class Figure {
         for (let j = o; j < o + 4; j++) if ([B.thR, B.thL, B.hipR, B.hipL].includes(bi[j])) { moved += bw[j] * f; bw[j] *= 1 - f; }
         bw[p] += moved;
       }
+      // ankle: spread the shin-to-foot hand-over along the leg, so a pointed foot curves instead of hooking at the heel
+      if (!isEye) for (const k of ['R', 'L']) {
+        const ft = B['ft' + k], sn = B['sn' + k], h = bind().F[ft].p, { pos, bi, bw } = arrays;
+        for (let i = 0; i < n; i++) {
+          const o = i * 4, y = pos[i * 3 + 1] - h[1], z = pos[i * 3 + 2] - h[2];
+          if (Math.abs(pos[i * 3] - h[0]) > .08 || y > .09 || y < -.07) continue;
+          let a = -1, c = -1; for (let j = o; j < o + 4; j++) if (bw[j] > 0) { if (bi[j] === ft) a = j; else if (bi[j] === sn) c = j; }
+          const sum = (a < 0 ? 0 : bw[a]) + (c < 0 ? 0 : bw[c]); if (sum < .9) continue;
+          if (a < 0 || c < 0) { let j = o; for (let m = o + 1; m < o + 4; m++) if (bw[m] < bw[j]) j = m; bi[j] = a < 0 ? ft : sn; bw[j] = 0; if (a < 0) a = j; else c = j; }
+          const t = clamp((.07 - y) / .12, 0, 1), m = 1 - clamp((z - .01) / .06, 0, 1), w = bw[a] / sum + (t * t * (3 - 2 * t) - bw[a] / sum) * m;
+          bw[a] = sum * w; bw[c] = sum * (1 - w);
+        }
+      }
       return { arrays, mesh: R.buffers(arrays, g.idx, ['pos', 'nor', 'col']), it: { ...one3(), fig: true, skinned: true, ...extra } };
     };
     const body = skinned(G.body, { shadow: true, mode: 0, tex: T.skin, texN: T.normal }); body.it.mesh = body.mesh;
@@ -126,7 +139,7 @@ export class Figure {
       hair(hairMesh(G.cards, scaled(G.cards.tan, 1 / 127)), 0, T.hair, { shadow: true }),
       hair(hairMesh(G.lash, new Float32Array(G.lash.pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0))), 2, T.lash),
     ];
-    const wears = [G.wear0, G.wear1, G.wear2].map((g) => { const w = skinned(g, { mode: 0, tex: T.skin, texN: T.normal }); w.it.mesh = w.mesh; return w; });
+    const wears = [G.wear0, G.wear1, G.wear2, G.wear3].map((g) => { const w = skinned(g, { mode: 0, tex: T.skin, texN: T.normal }); w.it.mesh = w.mesh; return w; });
     this.wears = wears;
     let top = -9; for (let i = 1; i < G.cards.pos.length; i += 3) top = Math.max(top, G.cards.pos[i] * 1e-4); this.hairRoot = top - .06;
     const C = .035, grid = new Map(), bp = body.arrays.pos, key = (x, y, z) => x + ',' + y + ',' + z;
@@ -179,13 +192,14 @@ export class Figure {
   }
   // blink, smile and brows: move the face vertices (they come first in the body mesh) and the lashes
   _express(w) {
-    const G = this.G, names = G.meta.morphs, key = names.map((n) => Math.round(w[n] * 40)).join();
+    const G = this.G, names = G.meta.morphs, key = names.map((n) => Math.round(w[n] * 40)).join() + Math.round((w.wink || 0) * 20);
     if (key === this.faceKey) return;
     this.faceKey = key;
     const A = this.parts.body.arrays, base = this.base, n = G.meta.nmorph;
     A.pos.set(base.pos.subarray(0, n * 3)); A.nor.set(base.nor.subarray(0, n * 4)); A.uv.set(base.uv.subarray(0, n * 4));
     for (const name of names) {
       const m = G['m_' + name], k = w[name];
+      if (name === 'blink' && w.wink > k) for (let i = 0; i < m.i.length; i++) { const v = m.i[i]; if (base.pos[v * 3] < 0) for (let j = 0; j < 3; j++) A.pos[v * 3 + j] += m.p[i * 3 + j] * 1e-5 * (w.wink - k); }
       if (k < .001) continue;
       for (let i = 0; i < m.i.length; i++) {
         const v = m.i[i];
@@ -269,7 +283,8 @@ export class Figure {
     out.fw.set(Q.rot(S.sq[2], [0, 0, 1]));
     const vac = (this.bandNow?.[1] || 0) > .5 ? 1 - breath : 0; this.vac = (this.vac || 0) + (vac - (this.vac || 0)) * Math.min(1, dt * 3);
     out.tie ||= new Float32Array(6); out.tie.set(this._swing('top', S.sj[2], S.sq[2], 75, 4, .028, .022), 0); out.tie.set(this._swing('low', S.O, S.qp, 60, 3.5, .032, .028), 3);
-    out.air[0] = breath - .35; out.air[1] = this.vac;
+    out.air[0] = breath - .35; out.air[1] = 0;
+    const ab = this.ab || [this.vac, 0, 0]; out.ab ||= new Float32Array(4); out.ab.set([ab[0], ab[1], ab[2], (this.br360 ?? breath) - .35]);
   }
 
   _swing(id, a, q, K, C, max, hang) {
@@ -298,14 +313,14 @@ export class Figure {
       let key = ''; for (let i = 0; i < bodyDQ.length; i += 1) key += (bodyDQ[i] * 700 | 0) + ',';
       if (showFig) {
         if (!this.base) this.base = { pos: P.body.arrays.pos.slice(), nor: P.body.arrays.nor.slice(), uv: P.body.arrays.uv.slice() };
-        this._express(this.faceFixed || this.face.update(t, ctx.mood));
+        const fw = this.faceFixed || this.face.update(t, ctx.mood); this._express(fw);
         let changed = false;
         for (const name in P.limbs) { const l = P.limbs[name]; changed = this._form(l, this.formW, S.contact[(l.part === 'hand' ? 'H' : 'F') + l.k] ? .45 : 1) || changed; }   // a planted palm or sole bends less
         if (changed) for (const n of ['pos', 'nor', 'col']) this.R.refill(P.body.mesh, n, P.body.arrays[n]);
         this._soft(S, t, breath);
         const b = P.body.it; b.skin = skinA; b.musOn = musOn; b.breath = .0045 * breath; items.push(b);
         { const w = this.wears[this.outfit || 0].it; w.skin = skinA; w.musOn = musOn; w.breath = b.breath; items.push(w); }
-        const e = P.eyes.it; e.skin = skinA; e.musOn = musOn; items.push(e);
+        const e = P.eyes.it; e.skin = skinA; e.musOn = musOn; e.lid = fw.blink; e.wink = fw.wink || 0; items.push(e);
         // head-rigid parts
         const fh = frames(S)[B.head], q = Q.mul(fh.q, conj(this.head0.q)), tr = V.sub(fh.p, Q.rot(q, this.head0.p));
         const ha = skinA > .002 ? skinA : .96;
@@ -331,10 +346,22 @@ export class Figure {
       const cm = BAND_COL.mula, cu = BAND_COL.udd, cj = BAND_COL.jal;
       const mp = V.add(O, Q.rot(qp, [0, -.050, -.022]));
       const pu = V.add(sj[2], Q.rot(sq[2], [0, .01, .005])), pj = V.add(sj[4], Q.rot(sq[3], [0, .02, .048]));
-      if (mu > .02) {
+      if (mu > 9) {
         const r = this.rings.mula; place(r, mp, qp, [.056, .056, .056 * (1 + .08 * mu)]);
         r.color = cm; r.alpha = clamp(.35 + .6 * mu * pulse, 0, 1); items.push(r);
         sp.add(mp, .14 * (1 + .25 * mu), [cm[0], cm[1], cm[2], .55 * mu * pulse], 0);
+      }
+      if (mu > .02) {      // levator ani slung from pubis, side walls and coccyx to the perineal body; it lifts and narrows
+        const sq_ = mu * (.8 + .2 * Math.sin(t * 2.4)), at = (p) => V.add(O, Q.rot(qp, p));
+        const lift = .045 * sq_, mid = [0, -.085 + lift, -.005];
+        const fan = [[[.012, -.045, .062], [1, .35, .45]], [[.045, -.04, .045], [1, .55, .3]], [[.07, -.035, .005], [1, .75, .25]], [[.05, -.03, -.045], [.9, .9, .3]], [[.012, -.028, -.07], [.5, 1, .6]]];
+        for (const [p, c] of fan) for (const sg of [-1, 1]) for (let i = 0; i < 8; i++) {
+          const u = i / 8, a = [p[0] * sg * (1 - .28 * sq_), p[1], p[2] * (1 - .2 * sq_)];
+          const q = V.lerp(a, mid, u); q[1] -= .016 * Math.sin(Math.PI * u) * (1 - .6 * sq_);
+          sp.add(at([q[0] * 1.25, q[1], q[2] * 1.2]), .0085 + .0035 * u * sq_, [...c, .75], 2);
+        }
+        for (let i = 0; i < 5; i++) { const u = (t * .9 + i / 5) % 1; sp.add(at([0, -.11 + u * .13, -.005]), .02 * (1 - u * .5), [.4, 1, .65, .9 * sq_ * (1 - u)], 2); }
+        sp.add(at(mid), .018 + .008 * sq_, [1, .9, .6, .7], 0);
       }
       if (ud > .02) sp.add(V.add(sj[2], Q.rot(sq[2], [0, .015, .012])), .16 * (1 + .2 * ud + .1 * breath), [cu[0], cu[1], cu[2], .45 * ud * pulse], 0);
       if (ja > .02) {
@@ -358,7 +385,7 @@ export class Figure {
           const v = this.bandNow[i]; if (v <= .5) return; const d = this.domes[n];
           place(d, pos, q, sc); d.color = [cm, cu, cj][i]; d.emis = d.color.map((c) => c * (.45 + .25 * Math.sin(t * 4))); d.alpha = .25 + .4 * v; items.push(d);
         };
-        show(0, 0, V.add(this.bandPos[0], Q.rot(qp, [0, .01, 0])), qp, [.070, -(.052 - .024 * this.bandNow[0]), .056]);
+        if (0) show(0, 0, V.add(this.bandPos[0], Q.rot(qp, [0, .01, 0])), qp, [.070, -(.052 - .024 * this.bandNow[0]), .056]);
         show(1, 1, V.add(pu, Q.rot(sq[2], [0, -.02 + .035 * this.bandNow[1], 0])), sq[2], [.090, .03 + .05 * this.bandNow[1], .066]);
       }
     }

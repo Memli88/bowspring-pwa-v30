@@ -100,7 +100,7 @@ export function solve(P) {
       const r = ik(hip, T, DIM.thigh, DIM.shin, f.pole, f.maxExt || .985);
       S.errList.push(r.err);
       const s = V.norm(V.sub(r.end, r.joint));
-      let n = V.sub(f.pole, V.scale(s, V.dot(f.pole, s))); n = V.norm(n.some(isNaN) ? [0, 0, 1] : n);
+      const fp = f.fn || f.pole; let n = V.sub(fp, V.scale(s, V.dot(fp, s))); n = V.norm(n.some(isNaN) ? [0, 0, 1] : n);
       const pf = f.pf * D2R;
       const fd = V.add(V.scale(n, Math.cos(pf)), V.scale(s, Math.sin(pf)));
       const yd = V.add(V.scale(s, -Math.cos(pf)), V.scale(n, Math.sin(pf)));

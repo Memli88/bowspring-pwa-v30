@@ -148,16 +148,24 @@ vec3 dqRot(vec4 r,vec3 v){return v+2.*cross(r.xyz,cross(r.xyz,v)+r.w*v);}
 vec3 dqPoint(vec4 r,vec4 d,vec3 p){return dqRot(r,p)+2.*(r.w*d.xyz-d.w*r.xyz+cross(r.xyz,d.xyz));}`;
 // skin, clothing and eyes, with the muscle map painted on the same surface
 const FG_VS = `attribute vec3 aPos;attribute vec4 aNor,aCol,aUV,aMus,aExt;uniform mat4 uVP;uniform vec4 uMus[48];uniform float uBreath,uOff;
-varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;
+varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;varying float vD;
 ${SKIN_FN}
 uniform vec3 uS[7],uFw;uniform vec4 uCap[8];uniform vec2 uAir;uniform vec3 uKn[2],uKp[2],uKi[2];uniform float uKy;uniform vec3 uTie[2];
 float blob(vec3 p,vec3 c,vec3 r){vec3 q=(p-c)/r;return exp(-dot(q,q)*1.5);}
+uniform vec4 uAb;
+// displacement of the trunk: vacuum, nauli ridge, and 360 degree breathing
+float abD(vec3 p){float m=blob(p,vec3(0.,1.045,.09),vec3(.115,.095,.09))*step(-.01,p.z),x=p.x-uAb.z;
+ float torso=1.-smoothstep(.15,.19,abs(p.x));float ry=(p.y-1.175)/.085,by=(p.y-1.035)/.075;
+ return m*(-uAb.x*.036+uAb.y*.034*exp(-x*x/.0005))+uAb.x*.01*blob(p,vec3(0.,1.17,.02),vec3(.18,.055,.15))
+  +uAb.w*torso*(.02*exp(-ry*ry)+.014*exp(-by*by));}
 void main(){vec4 r,d;dqBlend(r,d);vec3 p=aPos+aNor.xyz*(aNor.w*uBreath+uOff);
  vec3 cr=vec3(.078,.078,.09),gr=vec3(.095,.1,.09);
  float cR=blob(aPos,vec3(-.084,1.265,.11),cr),cL=blob(aPos,vec3(.084,1.265,.11),cr);
  float gR=blob(aPos,vec3(-.085,.89,-.11),gr),gL=blob(aPos,vec3(.085,.89,-.11),gr);
  float be=blob(aPos,vec3(0.,1.055,.085),vec3(.1,.085,.085)),rib=blob(aPos,vec3(0.,1.165,.0),vec3(.19,.07,.16));
  p+=aNor.xyz*(be*(uAir.x*.009-uAir.y*.024)+rib*(uAir.x*.006+uAir.y*.005));
+ float D=abD(aPos);vec3 nb=aNor.xyz;
+ if(aPos.y>.9&&aPos.y<1.32&&abs(aPos.x)<.2){p+=aNor.xyz*D;nb=normalize(nb-vec3(abD(aPos+vec3(.006,0.,0.))-D,abD(aPos+vec3(0.,.006,0.))-D,0.)/.006);}
  vec3 w=dqPoint(r,d,p);
  vec3 tr=vec3(.08,.13,.09);w+=uS[5]*blob(aPos,vec3(-.095,.66,-.02),tr)+uS[6]*blob(aPos,vec3(.095,.66,-.02),tr);
  w+=uS[0]*cR+uS[1]*cL+uS[2]*gR+uS[3]*gL+uS[4]*be;
@@ -169,8 +177,8 @@ void main(){vec4 r,d;dqBlend(r,d);vec3 p=aPos+aNor.xyz*(aNor.w*uBreath+uOff);
  if(f>.001&&aPos.y<.8&&abs(aPos.y-uKy)<.3&&length(kr)<.28){vec3 n=uKp[k]/f;float sd=aPos.y>uKy?1.:-1.;
   vec3 push=-n*sd*min(0.,dot(kr,n)*sd)*f*smoothstep(-.01,.035,dot(kr,uKi[k]));
   vec3 nn=dqRot(r,aNor.xyz);w+=push+(nn-n*dot(nn,n))*length(push)*.3;}
- if(aExt.z>.5&&aCol.a==0.&&aCol.r>0.)w+=uTie[aPos.y>1.08?0:1]*aCol.r;
- vW=w;vB=aPos;vN=dqRot(r,aNor.xyz);vC=aCol;vUV=aUV;vE=aExt;
+ if(aExt.z>.5&&aExt.z<2.5&&aCol.a==0.&&aCol.r>0.)w+=uTie[aPos.y>1.08?0:1]*aCol.r;
+ vW=w;vB=aPos;vN=dqRot(r,nb);vC=aCol;vUV=aUV;vD=clamp(1.+D*17.,.42,1.25);vE=aExt;
  vec4 a=uMus[int(aMus.x+.5)],b=uMus[int(aMus.z+.5)];float s=aMus.y+aMus.w;
  vM=s>.001?(a.rgb*aMus.y+b.rgb*aMus.w)/s:a.rgb;
  vK=vec3(max(aMus.y,aMus.w),s>.001?(a.a*aMus.y+b.a*aMus.w)/s:0.,aMus.y);
@@ -184,7 +192,7 @@ precision mediump float;
 const LIGHTS = `const vec3 L1=vec3(.3836,.7245,.4688);const vec3 L2=vec3(-.8188,.3821,-.4913);const vec3 L3=vec3(.1010,.4041,-.9091);
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 vec3 out8(vec3 c){c*=.92;c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);return pow(max(c,0.),vec3(.4545));}`;
-const FG_FS = '#extension GL_OES_standard_derivatives : enable\n' + HIGHP + `uniform sampler2D uTexN;varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;uniform vec3 uCam;uniform float uSkin,uMusOn,uMode,uOff;uniform sampler2D uTex;
+const FG_FS = '#extension GL_OES_standard_derivatives : enable\n' + HIGHP + `uniform vec2 uLid;uniform sampler2D uTexN;varying float vD;varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;uniform vec3 uCam;uniform float uSkin,uMusOn,uMode,uOff;uniform sampler2D uTex;
 ${LIGHTS}
 float hash(vec3 p){p=fract(p*.3183099+vec3(.11,.17,.23));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float noise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -199,6 +207,13 @@ void main(){
   vec3 col=alb*(amb*.80+vec3(1.,.95,.9)*d1*.75)*(.25+.75*ao);
   vec3 H=normalize(L1+V),H2=normalize(normalize(V+vec3(-.25,.42,0.))+V);
   col+=vec3(pow(max(dot(N,H),0.),260.)*1.6+pow(max(dot(N,H2),0.),420.)*.9)*(.45+.55*ao);
+  float shut=vB.x<0.?max(uLid.x,uLid.y):uLid.x;   // the upper lid sliding down over the eye
+  if(shut>.02){vec3 q=vB-vec3(sign(vB.x)*.0297,1.57395,.0378);float a=clamp(1.-q.x*q.x/.000289,0.,1.);
+   float up=atan(.0048*a,.0145),edge=mix(up+.08,atan(-.0062*a,.0145),shut),phi=atan(q.y,q.z);
+   float lid=smoothstep(edge-.015,edge+.015,phi);
+   vec3 sk=lin(mix(vec3(.74,.50,.43),vec3(.80,.57,.48),smoothstep(edge,edge+.3,phi)));
+   sk*=(amb*.55+vec3(1.,.93,.86)*d1*.95)*(.72+.28*smoothstep(edge,edge+.1,phi));
+   col=mix(col,sk,lid);}
   float al=uSkin<.01?.92:uSkin;gl_FragColor=vec4(out8(col),al);return;}
  if(uOff>0.&&vE.y<0.)discard;
  float cloth=smoothstep(-.0011,.0011,vE.y);float bra=step(.5,vE.z);
@@ -214,11 +229,13 @@ void main(){
  float open=1.-step(.01,uSkin);
  vec3 flesh=tx.rgb;flesh=mix(flesh,vec3(.74,.56,.52),open*uMusOn);flesh=mix(flesh,vC.rgb,vC.a*uMusOn);
  flesh=mix(flesh,vec3(.96,.94,.92),clamp(-vC.a,0.,1.));
- vec3 wear=vE.z>1.5?tx.rgb:vec3(.055,.052,.058);
+ vec3 wear=vE.z>2.5?vec3(.86,.85,.83):vE.z>1.5?tx.rgb:vec3(.055,.052,.058);
  if(vE.z>.5&&vE.z<1.5){float f=abs(dot(N,normalize(uCam-vW))),h=fract(sin(dot(floor(vB*700.),vec3(12.9898,78.233,37.719)))*43758.5453);
-  wear=vec3(.34,.37,.42)+vec3(.42,.44,.48)*pow(f,6.)+vec3(.30,.33,.38)*pow(1.-f,2.)+step(.93,h)*.22+.05*sin(vB.y*1400.);}
+  vec2 q=vec2(vB.x+vB.z*.7,vB.y)*2100.;float fade=1.-smoothstep(1.2,3.,max(fwidth(q.x),fwidth(q.y)));
+  float thr=sin(q.x)*sin(q.y)>0.?abs(sin(q.x)):abs(sin(q.y));
+  wear=vec3(.46,.49,.55)*(1.+(thr-.62)*.5*fade+(noise(vB*900.)-.5)*.14*fade);ao=mix(ao,1.,cloth);}
  float seam=(1.-smoothstep(.0004,.0016,abs(vE.w)))+(1.-smoothstep(.0006,.0030,vE.y));
- wear*=1.-.22*clamp(seam,0.,1.);
+ wear*=1.-(vE.z>.5&&vE.z<1.5?.07:.22)*clamp(seam,0.,1.);
  float stitch=(1.-smoothstep(.0003,.0008,abs(vE.y-.0042)))*step(.45,fract((vB.x+vB.y*.8+vB.z)*260.))*near;
  wear+=vec3(.11)*stitch;
  wear+=vec3(.035)*(1.-smoothstep(.0004,.0012,abs(vE.y-.0018)));
@@ -259,7 +276,9 @@ void main(){
  // two studio rim lights that follow the camera: cool on the left edge, warm on the right
  vec3 sd=normalize(cross(V,vec3(0,1,0)));float rim=pow(1.-nv,2.6)*ao;
  col+=rim*(vec3(.30,.50,1.)*clamp(dot(N,sd)+.25,0.,1.)*.85+vec3(1.,.58,.30)*clamp(-dot(N,sd)+.25,0.,1.)*.70);
+ col*=vD;
  if(alpha<.999)alpha*=mix(1.,.5+.5*pow(1.-nv,1.3),.45);
+ if(uSkin>.97||open>.5)alpha=mix(alpha,1.,cloth);
  gl_FragColor=vec4(out8(col),alpha);}`;
 const SKSH_VS = `attribute vec3 aPos;uniform mat4 uVP,uSh;
 ${SKIN_FN}
@@ -378,8 +397,8 @@ export class Renderer {
     this._attribs(this.fgAttr, [[b.pos, 3], [b.nor, 4], [b.col, 4], [b.uv, 4], [b.mus, 4], [b.ext, 4], [b.bi, 4], [b.bw, 4]]);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, it.mesh.ib);
     gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform3fv(u.uCam, cam); gl.uniform1f(u.uBreath, it.breath || 0);
-    if (this.soft) { const loc = (n) => gl.getUniformLocation(this.fg.p, n); gl.uniform3fv(loc('uS[0]'), this.soft.s); for (const n of ['uKn', 'uKp', 'uKi']) gl.uniform3fv(loc(n + '[0]'), this.soft[n]); gl.uniform1f(loc('uKy'), this.soft.ky); gl.uniform3fv(loc('uTie[0]'), this.soft.tie); gl.uniform4fv(loc('uCap[0]'), this.soft.cap); gl.uniform3fv(loc('uFw'), this.soft.fw); gl.uniform2fv(loc('uAir'), this.soft.air); }
-    gl.uniform1f(u.uSkin, it.skin); gl.uniform1f(u.uOff, it.off || 0); gl.uniform1f(u.uMusOn, it.musOn ? 1 : 0); gl.uniform1f(u.uMode, it.mode || 0);
+    if (this.soft) { const loc = (n) => gl.getUniformLocation(this.fg.p, n); gl.uniform3fv(loc('uS[0]'), this.soft.s); if (this.soft.ab) gl.uniform4fv(loc('uAb'), this.soft.ab); for (const n of ['uKn', 'uKp', 'uKi']) gl.uniform3fv(loc(n + '[0]'), this.soft[n]); gl.uniform1f(loc('uKy'), this.soft.ky); gl.uniform3fv(loc('uTie[0]'), this.soft.tie); gl.uniform4fv(loc('uCap[0]'), this.soft.cap); gl.uniform3fv(loc('uFw'), this.soft.fw); gl.uniform2fv(loc('uAir'), this.soft.air); }
+    gl.uniform1f(u.uSkin, it.skin); gl.uniform1f(u.uOff, it.off || 0); gl.uniform1f(u.uMusOn, it.musOn ? 1 : 0); gl.uniform1f(u.uMode, it.mode || 0); gl.uniform2f(gl.getUniformLocation(this.fg.p, 'uLid'), it.lid || 0, it.wink || 0);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, it.tex); gl.uniform1i(u.uTex, 0);
     if (it.texN) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, it.texN); gl.uniform1i(u.uTexN, 1); gl.activeTexture(gl.TEXTURE0); }
     gl.drawElements(gl.TRIANGLES, it.mesh.n, gl.UNSIGNED_SHORT, 0);

@@ -1,5 +1,6 @@
 // Persian content: poses, limb notes, back type, muscles, sequence. The English text is in content-en.js.
 import { EN } from './lang.js';
+import { sunriseMove } from './poses.js';
 import * as T from './content-en.js';
 export const BACK = {
   normal: { fa: 'عادی', en: 'Normal', d: 'انحنای طبیعی کمر، بدون تأکید اضافه' },
@@ -341,6 +342,9 @@ for (const [id, p] of Object.entries(POSES)) {
   for (const k of ['tva', 'rect']) if (m[k] != null) m[k] = Array.isArray(m[k]) ? m[k].map((v) => Math.min(v, cap)) : Math.min(m[k], cap);
 }
 export const SAFETY = EN ? T.SAFETY : 'ایمنی مچ: در بازوی صاف زیر شانه، مچ تا نزدیک ۹۰ درجه خم می‌شود که برای خیلی‌ها انتهای دامنه است. اگر درد، سوزن‌سوزن یا بی‌حسی داشتید متوقف شوید. جایگزین: ساعد روی زمین، تکیه روی مشت بسته، یا حوله‌ی تاشده / گُوه زیر پاشنه‌ی دست. در Warrior 3 و تعادل‌ها از دیوار کمک بگیرید اگر لازم است.';
+POSES.sunWave = { ...POSES.seedPower, fa: EN ? 'Sunrise Wave' : 'موج طلوع', en: 'Sunrise Wave', hold: 45, breath: [8, 1.8, 5.2], move: sunriseMove,
+  cues: EN ? ['Exhale: roll down from the crown, arms circling wide, glutes engaged.', 'At the bottom join the palms; inhale and rise along the midline.', 'Open the chest and arms, fingertips down, then sweep overhead.']
+    : ['بازدم: از فرق سر مهره‌به‌مهره خم شوید، دست‌ها با قوس باز و سرینی‌ها فعال.', 'پایین، کف دست‌ها را به هم برسانید و با دم از خط وسط بالا بیایید.', 'سینه و دست‌ها را باز کنید، انگشت‌ها رو به پایین، سپس دست‌ها بالای سر.'] };
 const R = 'R', L = 'L';
 // ========== full flow: shoulder class order (standing, mat, standing again, floor) around the power flow ==========
 export const SEQ = (() => {
@@ -350,7 +354,7 @@ export const SEQ = (() => {
   const pair = (id) => { add(id, R); add(id, L); };
 
   sec = 'stand';
-  all('seedPower', 'earthArms', 'horizonArms', 'seaweedSway', 'crissCross', 'openArms', 'vVector');
+  all('sunWave', 'seedPower', 'earthArms', 'horizonArms', 'seaweedSway', 'crissCross', 'openArms', 'vVector');
 
   sec = 'warm';
   all('wristPrep', 'seedKata', 'crouchingCat', 'catWave', 'serviceArms', 'levelOne', 'sphinxArms', 'icePicks', 'ecstasyArms');
