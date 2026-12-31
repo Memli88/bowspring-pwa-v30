@@ -320,7 +320,7 @@ export class Figure {
         if (changed) for (const n of ['pos', 'nor', 'col']) this.R.refill(P.body.mesh, n, P.body.arrays[n]);
         this._soft(S, t, breath);
         const b = P.body.it; b.skin = skinA; b.musOn = musOn; b.breath = .0045 * breath; items.push(b);
-        { const w = this.wears[this.outfit || 0].it; w.skin = skinA; w.musOn = musOn; w.breath = b.breath; items.push(w); }
+        //{ const w = this.wears[this.outfit || 0].it; w.skin = skinA; w.musOn = musOn; w.breath = b.breath; items.push(w); }
         const e = P.eyes.it; e.skin = skinA; e.musOn = musOn; e.lid = fw.blink; e.wink = fw.wink || 0; items.push(e);
         // head-rigid parts
         const fh = frames(S)[B.head], q = Q.mul(fh.q, conj(this.head0.q)), tr = V.sub(fh.p, Q.rot(q, this.head0.p));
