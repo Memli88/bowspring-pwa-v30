@@ -266,7 +266,7 @@ export class Figure {
     const R = [[S.sj[2], S.sq[2], B0.sj[2], [-.084, 1.265, .11], .009, 340, 14], [S.sj[2], S.sq[2], B0.sj[2], [.084, 1.265, .11], .009, 340, 14],
       [S.O, S.qp, B0.O, [-.085, .89, -.11], .016, 230, 10], [S.O, S.qp, B0.O, [.085, .89, -.11], .016, 230, 10], [S.sj[1], S.sq[1], B0.sj[1], [0, 1.055, .085], .010, 260, 12],
       ...['R', 'L'].map((k) => [S.F[k].hip, S.F[k].qTh, B0.F[k].hip, [k === 'R' ? -.095 : .095, .66, -.02], .009, 360, 15])];
-    this.springs ||= []; const out = this.R.soft ||= { s: new Float32Array(21), cap: new Float32Array(32), fw: new Float32Array(3), air: new Float32Array(2), uKn: new Float32Array(6), uKp: new Float32Array(6), uKi: new Float32Array(6), ky: B0.F.R.knee[1] };
+    this.springs ||= []; const out = this.R.soft ||= { s: new Float32Array(21), cap: new Float32Array(48), fw: new Float32Array(3), air: new Float32Array(2), uKn: new Float32Array(6), uKp: new Float32Array(6), uKi: new Float32Array(6), ky: B0.F.R.knee[1] };
     ['R', 'L'].forEach((k, n) => {
       const f = S.F[k], u = V.norm(V.sub(f.hip, f.knee)), v = V.norm(V.sub(f.ankle, f.knee)), bend = clamp((V.dot(u, v) + .2) / .7, 0, 1);
       out.uKn.set(f.knee, n * 3); out.uKp.set(V.scale(V.norm(V.sub(u, v)), bend), n * 3); out.uKi.set(V.norm(V.add(u, v)), n * 3);
@@ -280,6 +280,7 @@ export class Figure {
     });
     let i = 0;
     for (const k of ['R', 'L']) { const h = S.H[k]; for (const [a, b, r] of [[h.elbow, h.wrist, .052], [h.sh, h.elbow, .048]]) { out.cap.set([...a, r, ...b, 0], i * 8); i++; } }
+    for (const k of ['R', 'L']) { const l = S.F[k]; out.cap.set([...V.lerp(l.hip, l.knee, .3), .072, ...l.knee, 0], i * 8); i++; } // thighs press on the trunk
     out.fw.set(Q.rot(S.sq[2], [0, 0, 1]));
     const vac = (this.bandNow?.[1] || 0) > .5 ? 1 - breath : 0; this.vac = (this.vac || 0) + (vac - (this.vac || 0)) * Math.min(1, dt * 3);
     out.tie ||= new Float32Array(6); out.tie.set(this._swing('top', S.sj[2], S.sq[2], 75, 4, .028, .022), 0); out.tie.set(this._swing('low', S.O, S.qp, 60, 3.5, .032, .028), 3);
@@ -319,7 +320,7 @@ export class Figure {
         if (changed) for (const n of ['pos', 'nor', 'col']) this.R.refill(P.body.mesh, n, P.body.arrays[n]);
         this._soft(S, t, breath);
         const b = P.body.it; b.skin = skinA; b.musOn = musOn; b.breath = .0045 * breath; items.push(b);
-      //  { const w = this.wears[this.outfit || 0].it; w.skin = skinA; w.musOn = musOn; w.breath = b.breath; items.push(w); }
+        { const w = this.wears[this.outfit || 0].it; w.skin = skinA; w.musOn = musOn; w.breath = b.breath; items.push(w); }
         const e = P.eyes.it; e.skin = skinA; e.musOn = musOn; e.lid = fw.blink; e.wink = fw.wink || 0; items.push(e);
         // head-rigid parts
         const fh = frames(S)[B.head], q = Q.mul(fh.q, conj(this.head0.q)), tr = V.sub(fh.p, Q.rot(q, this.head0.p));

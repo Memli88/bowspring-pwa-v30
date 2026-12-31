@@ -148,15 +148,20 @@ vec3 dqRot(vec4 r,vec3 v){return v+2.*cross(r.xyz,cross(r.xyz,v)+r.w*v);}
 vec3 dqPoint(vec4 r,vec4 d,vec3 p){return dqRot(r,p)+2.*(r.w*d.xyz-d.w*r.xyz+cross(r.xyz,d.xyz));}`;
 // skin, clothing and eyes, with the muscle map painted on the same surface
 const FG_VS = `attribute vec3 aPos;attribute vec4 aNor,aCol,aUV,aMus,aExt;uniform mat4 uVP;uniform vec4 uMus[48];uniform float uBreath,uOff;
-varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;varying float vD;
+varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;varying float vD,vTone;
 ${SKIN_FN}
-uniform vec3 uS[7],uFw;uniform vec4 uCap[8];uniform vec2 uAir;uniform vec3 uKn[2],uKp[2],uKi[2];uniform float uKy;uniform vec3 uTie[2];
+uniform vec3 uS[7],uFw;uniform vec4 uCap[12];uniform vec2 uAir;uniform vec3 uKn[2],uKp[2],uKi[2];uniform float uKy;uniform vec3 uTie[2];
 float blob(vec3 p,vec3 c,vec3 r){vec3 q=(p-c)/r;return exp(-dot(q,q)*1.5);}
 uniform vec4 uAb;
+float gs(float v){return exp(-v*v);}
+// quad, glute max, calf, triceps, biceps
+float sel(float i){float m=mod(floor(i+.5),24.);return (m<.5||abs(m-2.)<.5||abs(m-5.)<.5||abs(m-16.)<.5||abs(m-17.)<.5)?1.:0.;}
 // displacement of the trunk: vacuum, nauli ridge, and 360 degree breathing
 float abD(vec3 p){float m=blob(p,vec3(0.,1.045,.09),vec3(.115,.095,.09))*step(-.01,p.z),x=p.x-uAb.z;
  float torso=1.-smoothstep(.15,.19,abs(p.x));float ry=(p.y-1.175)/.085,by=(p.y-1.035)/.075;
- return m*(-uAb.x*.036+uAb.y*.034*exp(-x*x/.0005))+uAb.x*.01*blob(p,vec3(0.,1.17,.02),vec3(.18,.055,.15))
+ float yc=1.135-abs(p.x)*.5,front=step(.02,p.z)*torso*smoothstep(.015,.04,abs(p.x));
+ return m*(-uAb.x*.042+uAb.y*(.036*gs(x/.022)-.014*(gs((x-.04)/.013)+gs((x+.04)/.013))-.006*gs(x/.006)))
+  +front*uAb.x*(.007*gs((p.y-yc)/.012)-.012*gs((p.y-yc+.032)/.022))+uAb.x*.01*blob(p,vec3(0.,1.17,.02),vec3(.18,.055,.15))
   +uAb.w*torso*(.02*exp(-ry*ry)+.014*exp(-by*by));}
 void main(){vec4 r,d;dqBlend(r,d);vec3 p=aPos+aNor.xyz*(aNor.w*uBreath+uOff);
  vec3 cr=vec3(.078,.078,.09),gr=vec3(.095,.1,.09);
@@ -166,13 +171,16 @@ void main(){vec4 r,d;dqBlend(r,d);vec3 p=aPos+aNor.xyz*(aNor.w*uBreath+uOff);
  p+=aNor.xyz*(be*(uAir.x*.009-uAir.y*.024)+rib*(uAir.x*.006+uAir.y*.005));
  float D=abD(aPos);vec3 nb=aNor.xyz;
  if(aPos.y>.9&&aPos.y<1.32&&abs(aPos.x)<.2){p+=aNor.xyz*D;nb=normalize(nb-vec3(abD(aPos+vec3(.006,0.,0.))-D,abD(aPos+vec3(0.,.006,0.))-D,0.)/.006);}
+ vTone=aMus.y*sel(aMus.x)*uMus[int(aMus.x+.5)].a+aMus.w*sel(aMus.z)*uMus[int(aMus.z+.5)].a;
+ p+=aNor.xyz*smoothstep(.12,.85,vTone)*.0035;
  vec3 w=dqPoint(r,d,p);
  vec3 tr=vec3(.08,.13,.09);w+=uS[5]*blob(aPos,vec3(-.095,.66,-.02),tr)+uS[6]*blob(aPos,vec3(.095,.66,-.02),tr);
  w+=uS[0]*cR+uS[1]*cL+uS[2]*gR+uS[3]*gL+uS[4]*be;
  float soft=clamp(cR+cL+be*.6,0.,1.);
- if(soft>.02)for(int i=0;i<4;i++){vec3 a=uCap[i*2].xyz,ab=uCap[i*2+1].xyz-a;float R=uCap[i*2].w;
+ if(soft>.02)for(int i=0;i<6;i++){vec3 a=uCap[i*2].xyz,ab=uCap[i*2+1].xyz-a;float R=uCap[i*2].w;
   vec3 rel=w-a-ab*clamp(dot(w-a,ab)/max(dot(ab,ab),1e-5),0.,1.);float l=length(rel);
-  if(l<R)w+=normalize(rel-uFw*R)*(R-l)*soft*.85;}
+  if(l<R)w+=normalize(rel-uFw*R)*(R-l)*soft*.85;
+  else if(l<R*1.35)w+=dqRot(r,aNor.xyz)*sin((l-R)/(R*.35)*3.14159)*.004*soft;}
  int k=aPos.x<0.?0:1;float f=length(uKp[k]);vec3 kr=w-uKn[k];
  if(f>.001&&aPos.y<.8&&abs(aPos.y-uKy)<.3&&length(kr)<.28){vec3 n=uKp[k]/f;float sd=aPos.y>uKy?1.:-1.;
   vec3 push=-n*sd*min(0.,dot(kr,n)*sd)*f*smoothstep(-.01,.035,dot(kr,uKi[k]));
@@ -192,7 +200,7 @@ precision mediump float;
 const LIGHTS = `const vec3 L1=vec3(.3836,.7245,.4688);const vec3 L2=vec3(-.8188,.3821,-.4913);const vec3 L3=vec3(.1010,.4041,-.9091);
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 vec3 out8(vec3 c){c*=.92;c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);return pow(max(c,0.),vec3(.4545));}`;
-const FG_FS = '#extension GL_OES_standard_derivatives : enable\n' + HIGHP + `uniform vec2 uLid;uniform sampler2D uTexN;varying float vD;varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;uniform vec3 uCam;uniform float uSkin,uMusOn,uMode,uOff;uniform sampler2D uTex;
+const FG_FS = '#extension GL_OES_standard_derivatives : enable\n' + HIGHP + `uniform vec2 uLid;uniform sampler2D uTexN;varying float vTone,vD;varying vec3 vN,vW,vB,vM,vK;varying vec4 vC,vUV,vE;uniform vec3 uCam;uniform float uSkin,uMusOn,uMode,uOff;uniform sampler2D uTex;
 ${LIGHTS}
 float hash(vec3 p){p=fract(p*.3183099+vec3(.11,.17,.23));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float noise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -222,6 +230,9 @@ void main(){
   vec3 p2=cross(dp2,N),p1=cross(N,dp1),T=p2*du1.x+p1*du2.x,Bt=p2*du1.y+p1*du2.y;
   float im=max(dot(T,T),dot(Bt,Bt));vec3 m=texture2D(uTexN,vUV.xy).xyz*2.-1.;m.xy*=.85*(1.-cloth);
   if(im>0.){float k=inversesqrt(im);N=normalize(T*k*m.x+Bt*k*m.y+N*max(m.z,.2));}}
+ // muscle tone: per-pixel relief so the borders of tensed muscles catch the light
+ {float bh=smoothstep(.08,.8,vTone)*.0028*(1.-.5*cloth);vec3 bx=dFdx(vW),by=dFdy(vW),b1=cross(by,N),b2=cross(N,bx);float det=dot(bx,b1);
+  if(abs(det)>1e-12)N=normalize(abs(det)*N-sign(det)*(dFdx(bh)*b1+dFdy(bh)*b2));}
  // fine grain of skin or fabric
  vec3 g=vB*mix(760.,620.,cloth);
  vec3 jit=vec3(noise(g),noise(g+vec3(31.7,0,0)),noise(g+vec3(0,57.3,0)))-.5;
