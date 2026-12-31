@@ -163,21 +163,6 @@ for u,v in((.395,.74),(.601,.74)):
     m=np.clip((R*.82-d2)/(R*.3),0,1)[...,None]
     img[y0:y1,x0:x1]=(img[y0:y1,x0:x1]*(1-m)+np.median(ring,0)*m).astype(np.uint8)
 Image.fromarray(img).save(APP+'/assets/skin.jpg',quality=88)
-# flatten the chest tips so the figure is smooth under the cups
-_d=parts['Std_Skin_Body'];_Q,_F=_d['Q'],_d['F']
-_u,_w=np.unique(np.round(_Q*1e5).astype(np.int64),axis=0,return_inverse=True);_w=_w.ravel()
-_V=np.zeros((len(_u),3));_V[_w]=_Q
-_E=_w[np.r_[_F[:,[0,1]],_F[:,[1,2]],_F[:,[2,0]]]];_E=np.r_[_E,_E[:,::-1]];_dg=np.maximum(np.bincount(_E[:,0],minlength=len(_V)),1)[:,None]
-_m=np.zeros((len(_V),1))
-for sg in(1,-1):
-    c=_V[(_V[:,0]*sg>.035)&(_V[:,0]*sg<.15)&(_V[:,1]>1.17)&(_V[:,1]<1.36)];c=c[c[:,2].argmax()]
-    _m=np.maximum(_m,np.clip((.046-np.linalg.norm(_V-c,axis=1))/.018,0,1)[:,None])
-for _ in range(400):
-    s_=np.zeros_like(_V);np.add.at(s_,_E[:,0],_V[_E[:,1]]);_V=_V+_m*.6*(s_/_dg-_V)
-_d['Q']=_V[_w]
-_T=_w[_F];_fn=np.cross(_V[_T[:,1]]-_V[_T[:,0]],_V[_T[:,2]]-_V[_T[:,0]]);_vn=np.zeros_like(_V)
-for _k in range(3): np.add.at(_vn,_T[:,_k],_fn)
-_b=np.clip(_m*3,0,1)[_w];_d['QN']=unit(_d['QN']*(1-_b)+unit(_vn)[_w]*_b)
 SP,SN,SW=[],[],[]
 g8=np.array([(i,j,8-i-j) for i in range(9) for j in range(9-i)])/8
 for n in('Std_Skin_Body','Std_Skin_Leg'):
