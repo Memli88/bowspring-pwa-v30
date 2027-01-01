@@ -175,7 +175,7 @@ void main(){vec4 r,d;dqBlend(r,d);vec3 p=aPos+aNor.xyz*(aNor.w*uBreath+uOff);
  p+=aNor.xyz*smoothstep(.12,.85,vTone)*.0035;
  vec3 w=dqPoint(r,d,p);
  vec3 tr=vec3(.08,.13,.09);w+=uS[5]*blob(aPos,vec3(-.095,.66,-.02),tr)+uS[6]*blob(aPos,vec3(.095,.66,-.02),tr);
- w+=uS[0]*cR+uS[1]*cL+uS[2]*gR+uS[3]*gL+uS[4]*be;
+ w+=uS[2]*gR+uS[3]*gL+uS[4]*be;
  float soft=clamp(cR+cL+be*.6,0.,1.);
  if(soft>.02)for(int i=0;i<6;i++){vec3 a=uCap[i*2].xyz,ab=uCap[i*2+1].xyz-a;float R=uCap[i*2].w;
   vec3 rel=w-a-ab*clamp(dot(w-a,ab)/max(dot(ab,ab),1e-5),0.,1.);float l=length(rel);

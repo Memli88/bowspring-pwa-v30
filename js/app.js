@@ -170,11 +170,10 @@ $('#layers').onclick = (e) => {
     else if (!A.layers.bone && A.prevAlpha) { A.layers.skinAlpha = A.prevAlpha; sl.value = Math.round(A.prevAlpha * 100); A.prevAlpha = 0; }
   }
 };
-{ // outfit (sport set, silver bikini, burgundy set) and backdrop (dark or grey), remembered on this device
+{ // backdrop (dark or grey), remembered on this device
   const get = (k) => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-  fig.outfit = get('outfit') % 4; renderer.gray = get('backdrop') === 1; $('#backdrop').classList.toggle('on', renderer.gray);
-  $('#outfit').addEventListener('click', () => { fig.outfit = (fig.outfit + 1) % 4; set('outfit', fig.outfit); });
+  fig.outfit = 0; renderer.gray = get('backdrop') === 1; $('#backdrop').classList.toggle('on', renderer.gray);
   $('#backdrop').addEventListener('click', () => { renderer.gray = !renderer.gray; $('#backdrop').classList.toggle('on', renderer.gray); set('backdrop', renderer.gray ? 1 : 0); });
 }
 $('#skinA').oninput = (e) => A.layers.skinAlpha = e.target.value / 100;

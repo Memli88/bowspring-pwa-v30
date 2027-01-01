@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Retargets "Beth" (patromes, CC-BY-4.0) onto the app skeleton. Bone schematic is copied from the old figure.bin.
-Usage: bake_beth.py <beth_dir> <old_figure.bin> <app_dir> <bikini_dir>   (numpy, scipy, Pillow)"""
+Usage: bake_beth.py <beth_dir> <old_figure.bin> <app_dir>   (numpy, scipy, Pillow)"""
 import json,struct,sys,numpy as np
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation as Rot
@@ -134,26 +134,6 @@ for n,e,x,y,s in lay: atlas.paste(tx(n,e).convert('RGB').resize((s,s),Image.LANC
 img=np.array(atlas)
 def frac(u): return np.clip(u if (u.min()>-.001 and u.max()<1.001) else u%1,0,1)
 for n,e,x,y,s in lay: d=parts[n];d['a']=(A([x,y])+frac(d['uv'])*s)/AT
-# ---- bikini ("Bikini" by danigamer495channel, CC-BY-4.0) fitted onto the retargeted body
-BK=sys.argv[4]
-bg=json.load(open(BK+'/scene.gltf'));braw=open(BK+'/scene.bin','rb').read()
-def bacc(i):
-    a=bg['accessors'][i];v=bg['bufferViews'][a['bufferView']];t=np.dtype({5126:'<f4',5125:'<u4',5123:'<u2',5121:'u1'}[a['componentType']]);n={'SCALAR':1,'VEC2':2,'VEC3':3,'VEC4':4}[a['type']]
-    o=v.get('byteOffset',0)+a.get('byteOffset',0);st=v.get('byteStride',0) or n*t.itemsize
-    b=np.frombuffer(braw,np.uint8,(a['count']-1)*st+n*t.itemsize,o)
-    return np.lib.stride_tricks.as_strided(b,(a['count'],n*t.itemsize),(st,1)).copy().view(t).reshape(a['count'],n)
-def blocal(n):
-    if 'matrix' in n: return np.array(n['matrix']).reshape(4,4).T
-    return np.eye(4)
-bpar={c:i for i,n in enumerate(bg['nodes']) for c in n.get('children',[])}
-def bworld(i): return (bworld(bpar[i])@blocal(bg['nodes'][i])) if i in bpar else blocal(bg['nodes'][i])
-pieces=[]
-for i,n in enumerate(bg['nodes']):
-    if 'mesh' in n:
-        for p in bg['meshes'][n['mesh']]['primitives']:
-            M=bworld(i);P=bacc(p['attributes']['POSITION']).astype(float)
-            pieces.append((P@M[:3,:3].T+M[:3,3],bacc(p['indices']).reshape(-1,3).astype(int)))
-
 # the old underwear is gone; the skin texture is retouched to be featureless at the chest
 yy,xx=np.mgrid[0:AT,0:AT]
 for u,v in((.395,.74),(.601,.74)):
@@ -163,172 +143,81 @@ for u,v in((.395,.74),(.601,.74)):
     m=np.clip((R*.82-d2)/(R*.3),0,1)[...,None]
     img[y0:y1,x0:x1]=(img[y0:y1,x0:x1]*(1-m)+np.median(ring,0)*m).astype(np.uint8)
 Image.fromarray(img).save(APP+'/assets/skin.jpg',quality=88)
-SP,SN,SW=[],[],[]
-g8=np.array([(i,j,8-i-j) for i in range(9) for j in range(9-i)])/8
-for n in('Std_Skin_Body','Std_Skin_Leg'):
-    d=parts[n]
-    for k,L in(('Q',SP),('QN',SN),('w',SW)): L.append(np.einsum('sc,fcx->fsx',g8,d[k][d['F']].astype(np.float32)).reshape(-1,d[k].shape[1]))
-SP,SN,SW=np.concatenate(SP),unit(np.concatenate(SN)),np.concatenate(SW);tree=cKDTree(SP)
-def subdivide(P,F):
-    E=np.sort(F[:,[0,1,1,2,2,0]].reshape(-1,2),1);u,inv=np.unique(E,axis=0,return_inverse=True);m=len(P)+inv.reshape(-1,3)
-    a,b,c=F.T;x,y,z=m.T
-    return np.r_[P,P[u].mean(1)],np.r_[np.c_[a,x,z],np.c_[x,b,y],np.c_[z,y,c],np.c_[x,y,z]]
-def apex(P):
-    s=P[(P[:,0]>.035)];return s[s[:,2].argmax()]
-body=parts['Std_Skin_Body']['Q'];ba=apex(body[(body[:,1]>1.17)&(body[:,1]<1.36)&(body[:,0]<.15)])
-for idx,(P,F) in enumerate(pieces):
-    lo,hi=P.min(0),P.max(0);raw_=P.copy()
-    if idx==0:   # top: cup apex on the chest apex, strings round neck and back
-        a=apex(P);zb=lo[2]+.015
-        Q=np.c_[P[:,0]*abs(ba[0]/a[0]),ba[1]+.017+(P[:,1]-a[1])*1.14,ba[2]+.008+(P[:,2]-a[2])*(ba[2]+.11)/(a[2]-zb)]
-        free=(np.abs(Q[:,0])<.035)&(Q[:,2]>.05)&(Q[:,1]<ba[1])
-    else:        # bottom: crotch to hip line, side ties left hanging
-        cr=body[(np.abs(body[:,0])<.02)&(body[:,1]<1.0),1].min();cr=min(cr,.84)
-        mid=(lo[2]+hi[2])/2
-        Q=np.c_[P[:,0]*1.34,cr-.004+(P[:,1]-lo[1])/(-.115-lo[1])*(.975-cr),-.037+(P[:,2]-mid)*1.18]
-        free=(np.abs(P[:,0])>.112)&(P[:,1]<-.135)
-    Q,F=subdivide(Q,F);free=np.r_[free,np.zeros(len(Q)-len(free),bool)]
-    fr=subdivide(free.astype(float)[:len(P),None],pieces[idx][1])[0][:,0]>.5
-    dist,i=tree.query(Q);n=SN[i];d=((Q-SP[i])*n).sum(1)
-    want=np.clip(d,.004,.009);want[fr]=np.maximum(d[fr],.004)
-    delta=(want-d)[:,None]*n
-    E=np.r_[F[:,[0,1]],F[:,[1,2]],F[:,[2,0]]];E=np.r_[E,E[:,::-1]]
-    deg=np.bincount(E[:,0],minlength=len(Q))[:,None]
-    for _ in range(4):
-        acc_=np.zeros_like(Q);np.add.at(acc_,E[:,0],delta[E[:,1]]);delta=.5*delta+.5*acc_/np.maximum(deg,1)
-    Q=Q+delta;i=tree.query(Q)[1];d=((Q-SP[i])*SN[i]).sum(1);Q=Q+np.maximum(.0035-d,0)[:,None]*SN[i]
-    nv=len(Q);uv=np.tile([(2048+512)/AT,(3072+512)/AT],(nv,1))
-    parts['Bikini%d'%idx]=dict(P=Q,Q=Q,QN=SN[i].astype(float),a=uv,w=SW[i].astype(float),F=F,M=np.repeat(np.eye(4)[None],nv,0),t=[])
-    print('bikini',idx,nv,len(F))
-bk_=[parts.pop('Bikini%d'%i) for i in(0,1)];n0=len(bk_[0]['Q'])
-wears=[dict(Q=np.r_[bk_[0]['Q'],bk_[1]['Q']],N=np.r_[bk_[0]['QN'],bk_[1]['QN']],F=np.r_[bk_[0]['F'],bk_[1]['F']+n0],a=np.r_[bk_[0]['a'],bk_[1]['a']],w=np.r_[bk_[0]['w'],bk_[1]['w']],ctype=1000)]
-# ---- sports set ("Female Lingerie Sports Outfit" by pranav753g, CC-BY-4.0): wrapped like taut fabric
+# flatten the chest tips so the figure is smooth under the cups
+_d=parts['Std_Skin_Body'];_Q,_F=_d['Q'],_d['F']
+_u,_w=np.unique(np.round(_Q*1e5).astype(np.int64),axis=0,return_inverse=True);_w=_w.ravel()
+_V=np.zeros((len(_u),3));_V[_w]=_Q
+_E=_w[np.r_[_F[:,[0,1]],_F[:,[1,2]],_F[:,[2,0]]]];_E=np.r_[_E,_E[:,::-1]];_dg=np.maximum(np.bincount(_E[:,0],minlength=len(_V)),1)[:,None]
+_m=np.zeros((len(_V),1))
+for sg in(1,-1):
+    c=_V[(_V[:,0]*sg>.035)&(_V[:,0]*sg<.15)&(_V[:,1]>1.17)&(_V[:,1]<1.36)];c=c[c[:,2].argmax()]
+    _m=np.maximum(_m,np.clip((.046-np.linalg.norm(_V-c,axis=1))/.018,0,1)[:,None])
+for _ in range(400):
+    s_=np.zeros_like(_V);np.add.at(s_,_E[:,0],_V[_E[:,1]]);_V=_V+_m*.6*(s_/_dg-_V)
+_d['Q']=_V[_w]
+_T=_w[_F];_fn=np.cross(_V[_T[:,1]]-_V[_T[:,0]],_V[_T[:,2]]-_V[_T[:,0]]);_vn=np.zeros_like(_V)
+for _k in range(3): np.add.at(_vn,_T[:,_k],_fn)
+_b=np.clip(_m*3,0,1)[_w];_d['QN']=unit(_d['QN']*(1-_b)+unit(_vn)[_w]*_b)
+# ---- clothes: Beth's own briefs + a loose minimal crop top cut from her torso
 from scipy.spatial import ConvexHull
-SP_=sys.argv[5];sg_=json.load(open(SP_+'/scene.gltf'));sraw=open(SP_+'/scene.bin','rb').read()
-def sacc(i):
-    a=sg_['accessors'][i];v=sg_['bufferViews'][a['bufferView']];t=np.dtype(T[a['componentType']]);n=NC[a['type']]
-    o=v.get('byteOffset',0)+a.get('byteOffset',0);st=v.get('byteStride',0) or n*t.itemsize
-    b=np.frombuffer(sraw,np.uint8,(a['count']-1)*st+n*t.itemsize,o)
-    return np.lib.stride_tricks.as_strided(b,(a['count'],n*t.itemsize),(st,1)).copy().view(t).reshape(a['count'],n)
-par={c:i for i,n in enumerate(sg_['nodes']) for c in n.get('children',[])}
-def world(i):
-    M=A(sg_['nodes'][i].get('matrix',np.eye(4).ravel())).reshape(4,4).T
-    return world(par[i])@M if i in par else M
-P,F,U=[],[],[];base_=0
-for i,n in enumerate(sg_['nodes']):
-    if 'mesh' in n:
-        for p in sg_['meshes'][n['mesh']]['primitives']:
-            M=world(i);v=sacc(p['attributes']['POSITION']).astype(float)
-            P.append(v@M[:3,:3].T+M[:3,3]);U.append(sacc(p['attributes']['TEXCOORD_0']));F.append(sacc(p['indices']).reshape(-1,3).astype(int)+base_);base_+=len(v)
-P,F,U=np.concatenate(P),np.concatenate(F),frac(np.concatenate(U).astype(float))
-stex=Image.open(SP_+'/textures/Scene_-_Root_baseColor.jpeg').convert('RGB').resize((1024,1024))
-img[3072:4096,2048:3072]=np.array(stex);Image.fromarray(img).save(APP+'/assets/skin.jpg',quality=88)
-mid=(P.min(0)+P.max(0))/2;split=mid[1]-.01;top=P[:,1]>split
-rgb=np.array(stex)[(U[:,1]*1023).astype(int),(U[:,0]*1023).astype(int)].astype(int)
-off=.0065+.0014*(rgb[:,1]-rgb[:,0]>40)+.0006*(rgb[:,0]>30)
-Q=np.zeros_like(P)
-for m,y0,y1,w,d,zc in((top,1.19,1.425,.30,.255,.0),(~top,.775,1.02,.35,.235,-.035)):
-    lo,hi=P[m].min(0),P[m].max(0);c=(lo+hi)/2
-    Q[m]=np.c_[(P[m,0]-c[0])*w/(hi[0]-lo[0]),y0+(P[m,1]-lo[1])*(y1-y0)/(hi[1]-lo[1]),zc+(P[m,2]-c[2])*d/(hi[2]-lo[2])]
-crotch=SP[(np.abs(SP[:,0])<.012)&(SP[:,1]<1.0),1].min()
-torso=SP[np.abs(SP[:,0])<.19];cache={}
-def hull(k,side):
-    if (k,side) not in cache:
-        s=torso[np.abs(torso[:,1]-k*.006)<.008]
-        if side: s=s[s[:,0]*side>0]
-        h=ConvexHull(s[:,[0,2]]);cache[k,side]=(s[:,[0,2]][h.vertices].mean(0),h.equations)
-    return cache[k,side]
-wrap=Q[:,1]<1.325
-for v in np.where(wrap)[0]:
-    y=Q[v,1];side=0 if y>crotch+.012 else (1 if Q[v,0]>0 else -1)
-    c,eq=hull(int(round(y/.006)),side);u=unit(Q[v,[0,2]]-c)
-    den=eq[:,:2]@u;t=-(eq[:,:2]@c+eq[:,2])[den>1e-9]/den[den>1e-9]
-    Q[v,[0,2]]=c+u*(t.min()+off[v])
-dist,i=tree.query(Q);d=((Q-SP[i])*SN[i]).sum(1)
-Q=np.where((~wrap)[:,None],Q+(off-d)[:,None]*SN[i],Q)
-i=tree.query(Q)[1];d=((Q-SP[i])*SN[i]).sum(1);Q=Q+np.maximum(.0045-d,0)[:,None]*SN[i]
-a_=(A([2048,3072])+U*1024)/AT
-wears.append(dict(Q=Q,N=SN[i].astype(float),F=F,a=a_,w=SW[i].astype(float),ctype=2000))
-print('sport',len(Q),len(F))
-# ---- garments cut straight from the body surface, so they can never gap or poke through
-def midsub(a,F):
-    P=a;E=np.sort(F[:,[0,1,1,2,2,0]].reshape(-1,2),1);u,inv=np.unique(E,axis=0,return_inverse=True);m=len(P)+inv.reshape(-1,3)
-    x,y,z=F.T;p,q,r=m.T
-    return np.r_[P,P[u].mean(1)],np.r_[np.c_[x,p,r],np.c_[p,y,q],np.c_[r,q,z],np.c_[p,q,r]]
-base_list=[]
-for n,levels in(('Std_Skin_Body',2),('Std_Skin_Leg',1)):
-    d=parts[n];att=np.c_[d['Q'],d['QN'],weights(d['Q'],d['w'])];F=d['F']
-    q=d['Q'][F];F=F[((q[:,:,1]>.08)&(q[:,:,1]<1.47)&(np.abs(q[:,:,0])<.24)).any(1)]
-    for _ in range(levels): att,F=midsub(att,F)
-    base_list.append(att[F])
-TRI=np.concatenate(base_list)     # (tris, 3 corners, xyz+normal+weights)
-def cut(field):
-    v=field(TRI[:,:,:3].reshape(-1,3)).reshape(-1,3);out=[TRI[(v>=0).all(1)]]
-    mix=np.where((v>=0).any(1)&(v<0).any(1))[0];ex=[]
-    for t in mix:
-        poly=[]
-        for i in range(3):
-            a,b,fa,fb=TRI[t,i],TRI[t,(i+1)%3],v[t,i],v[t,(i+1)%3]
-            if fa>=0: poly.append(a)
-            if (fa>=0)!=(fb>=0): poly.append(a+(b-a)*fa/(fa-fb))
-        ex+=[[poly[0],poly[i],poly[i+1]] for i in range(1,len(poly)-1)]
-    if ex: out.append(np.array(ex))
-    return np.concatenate(out)
-SW_={'green':(34,158,46),'black':(24,24,26),'band':(40,40,44),'wine':(152,36,66),'wine2':(122,26,50)}
-for k_,c in enumerate(SW_.values()): img[3072+930:3072+990,2048+40+k_*80:2048+100+k_*80]=c
-def garment(layers):
-    P,N,W_,UV=[],[],[],[]
-    for field,colour,off in layers:
-        t=cut(field).reshape(-1,TRI.shape[2]);n=unit(t[:,3:6]);i=list(SW_).index(colour)
-        P.append(t[:,:3]+n*off);N.append(n);W_.append(t[:,6:]);UV.append(np.tile([(2048+70+i*80)/AT,(3072+960)/AT],(len(t),1)))
-    P,N,W_,UV=map(np.concatenate,(P,N,W_,UV))
-    _,first,inv=np.unique(np.c_[np.round(P*2e4),np.round(UV*1e4)].astype(np.int64),axis=0,return_index=True,return_inverse=True)
-    F=inv.reshape(-1,3);F=F[(F[:,0]!=F[:,1])&(F[:,1]!=F[:,2])&(F[:,2]!=F[:,0])]
-    return dict(Q=P[first],N=N[first],F=F,a=UV[first],W=W_[first],ctype=2000)
-box=lambda p,lo,hi,xm=.215:np.minimum(np.minimum(p[:,1]-lo,hi-p[:,1]),xm-np.abs(p[:,0]))
-def waist(p,h): return h-np.where(p[:,2]<-.02,.028*np.clip(1-np.abs(p[:,0])/.1,0,1),0)
-# sport shorts
-short=lambda p:box(p,.775,waist(p,1.005))
-stripe=lambda zc:lambda p:np.minimum.reduce([short(p),np.abs(p[:,0])-.12,.0065-np.abs(p[:,2]-zc)])
-shorts=garment([(short,'black',.004),(lambda p:box(p,.775,.791),'green',.0052),(lambda p:box(p,waist(p,1.005)-.035,waist(p,1.005)),'band',.0052),
-    (stripe(-.018),'green',.0056),(stripe(-.050),'green',.0056)])
-# burgundy set: leggings, waistband, seam, bra with crossed back straps
-legg=lambda p:box(p,.115,waist(p,1.035))
-surf=cKDTree(TRI[:,:,:3].reshape(-1,3))
-def strap(pts,r=.0048):
-    pts=np.array(pts,float);line=np.concatenate([a+(b-a)*np.linspace(0,1,60)[:,None] for a,b in zip(pts[:-1],pts[1:])])
-    line=surf.data[surf.query(line)[1]]
-    for _ in range(12): line[1:-1]=(line[:-2]+line[1:-1]*2+line[2:])/4
-    t=cKDTree(line)
-    return lambda p:r-t.query(p)[0]
-def bra(p):
-    x,y,z=np.abs(p[:,0]),p[:,1],p[:,2]
-    top=1.298+np.clip(x-.015,0,.06)*.75-np.clip(x-.105,0,.05)*1.2
-    front=np.minimum.reduce([y-1.192,top-y,z-.0,.152-x]);band=np.minimum.reduce([y-1.192,1.214-y,.17-x])
-    return np.maximum(front,band)
-layers=[(legg,'wine',.004),(lambda p:box(p,waist(p,1.035)-.048,waist(p,1.035)),'wine2',.0052),
-    (lambda p:box(p,.115,.135),'wine2',.0052),(lambda p:np.minimum.reduce([legg(p),.0022-np.abs(p[:,0]),-p[:,2]]),'wine2',.0056),
-    (bra,'wine',.0045),(lambda p:box(p,1.192,1.208,.17),'wine2',.0056)]
-for s_ in(1,-1):
-    layers.append((lambda p,w=.0046,s_=s_:np.minimum.reduce([w-np.abs(p[:,0]-s_*(.07+(p[:,1]-1.30)*.17)),p[:,1]-1.29,1.428-p[:,1],p[:,2]]),'wine',.006))
-    layers.append((strap([[s_*.092,1.42,.03],[s_*.09,1.43,-.02],[s_*.07,1.38,-.10],[-s_*.04,1.28,-.12],[-s_*.13,1.215,-.07]]),'wine',.006))
-    layers.append((strap([[s_*.15,1.255,.02],[s_*.10,1.245,-.10],[-s_*.02,1.215,-.11],[-s_*.10,1.20,-.09]]),'wine',.0062))
-burg=garment(layers)
-# sport set: the crop top is cut from the body too (black, green band, crossed green straps)
-def crop(p):
-    x,y,z=np.abs(p[:,0]),p[:,1],p[:,2]
-    front=np.minimum.reduce([y-1.175,1.312+np.clip(x-.015,0,.06)*.6-np.clip(x-.105,0,.05)-y,z,.158-x])
-    return np.maximum(front,np.minimum.reduce([y-1.175,1.25-y,.17-x]))
-tl=[(crop,'black',.0045),(lambda p:box(p,1.175,1.197,.17),'green',.0058)]
-for s_ in(1,-1):
-    tl.append((lambda p,w=.0065,s_=s_:np.minimum.reduce([w-np.abs(p[:,0]-s_*(.07+(p[:,1]-1.30)*.17)),p[:,1]-1.29,1.428-p[:,1],p[:,2]]),'green',.0062))
-    tl.append((strap([[s_*.092,1.42,.03],[s_*.09,1.43,-.02],[s_*.07,1.38,-.10],[-s_*.05,1.29,-.12],[-s_*.11,1.245,-.09]],.0075),'green',.0062))
-top_=garment(tl);n0=len(top_['Q'])
-sport={k:np.r_[top_[k],shorts[k]] for k in('Q','N','a','W')};sport.update(F=np.r_[top_['F'],shorts['F']+n0],ctype=2000)
-wears[0]['W']=weights(wears[0]['Q'],wears[0]['w'])
-wears=[sport,wears[0],burg]
+u=parts['Underwear_Bottoms'];uv_=frac(u['uv'])
+img[3072:4096,2048:3072]=np.array(tx('Underwear_Bottoms','png').convert('RGB').resize((1024,1024),Image.LANCZOS))
+img[3584:4096,3584:3840]=(214,208,198);img[3584:4096,3840:4096]=(188,180,170)
 Image.fromarray(img).save(APP+'/assets/skin.jpg',quality=90)
-for d in wears: print('wear',len(d['Q']),len(d['F']))
+bot=dict(Q=u['Q']+u['QN']*.002,N=u['QN'],F=u['F'],a=(A([2048,3072])+uv_*1024)/AT,W=weights(u['Q'],u['w']))
+d=parts['Std_Skin_Body'];bp=d['Q'];BW=weights(bp,d['w'])
+tor=np.where(np.abs(bp[:,0])<.17)[0];torso=bp[tor];near=cKDTree(torso)
+bust=torso[(torso[:,2]>0)&(torso[:,1]>1.20)&(torso[:,1]<1.33)];yb=bust[bust[:,2].argmax(),1]
+core=bp[np.abs(bp[:,0])<.155];cz=core[np.abs(core[:,1]-yb)<.012][:,2];c=A([0,(cz.min()+cz.max())/2])
+hulls={}
+def radius(y,dr):
+    k=int(round(y/.006))
+    if k not in hulls:
+        p=core[np.abs(core[:,1]-k*.006)<.011][:,[0,2]];hulls[k]=ConvexHull(p).equations
+    eq=hulls[k];den=eq[:,:2]@dr;m=den>1e-9
+    return (-(eq[:,:2]@c+eq[:,2])[m]/den[m]).min()
+def grid_faces(R_,C_,wrap):
+    f=[]
+    for i in range(R_-1):
+        for j in range(C_ if wrap else C_-1):
+            a_,b_=i*C_+j,i*C_+(j+1)%C_;f+=[[a_,b_,b_+C_],[a_,b_+C_,a_+C_]]
+    return np.array(f)
+NA,NY,Y0=128,30,1.163
+th=np.arange(NA)/NA*2*np.pi;R=np.zeros((NY,NA));Y=np.zeros((NY,NA));S=np.zeros((NY,NA))
+for j,t in enumerate(th):
+    dr=A([np.sin(t),np.cos(t)]);x=abs(radius(yb,dr)*dr[0])
+    front=1.334+np.clip(x-.025,0,.06)*.75-np.clip(x-.11,0,.045)*1.0
+    back=1.342-np.clip(x-.11,0,.045)*1.0
+    k=np.clip(dr[1]*3+.5,0,1);top_y=back+(front-back)*k
+    for i,y in enumerate(np.linspace(Y0,top_y,NY)):
+        sk=radius(y,dr);low=np.clip((yb-y)/(yb-Y0),0,1);u_=np.clip((yb-y)/.04,0,1)
+        hang=radius(yb,dr)+.004*low
+        Y[i,j]=y;S[i,j]=sk;R[i,j]=sk+.007+max(hang-sk,0)*u_*u_*(3-2*u_)
+for _ in range(14):
+    R2=(R*2+np.roll(R,1,1)+np.roll(R,-1,1)+np.r_[R[:1],R[:-1]]+np.r_[R[1:],R[-1:]])/6
+    R=np.maximum(R2,S+.0065)
+P=np.stack([R*np.sin(th),Y,c[1]+R*np.cos(th)],2);K=np.stack([S*np.sin(th),Y,c[1]+S*np.cos(th)],2)
+nr=unit(np.cross(np.roll(P,-1,1)-np.roll(P,1,1),np.r_[P[1:],P[-1:]]-np.r_[P[:1],P[:-1]]))
+nr*=np.where((nr*np.stack([np.sin(th),0*th,np.cos(th)],1)).sum(2)<0,-1,1)[...,None]
+Ps=[P.reshape(-1,3)];Ns=[nr.reshape(-1,3)];Ks=[K.reshape(-1,3)];Fs=[grid_faces(NY,NA,True)];rows=[np.repeat(np.arange(NY),NA)];base=NY*NA
+# shoulder straps laid over the body surface
+for sg_ in(1,-1):
+    sl=bp[(np.abs(bp[:,0]-sg_*.082)<.012)&(bp[:,1]>1.29)&(bp[:,1]<1.50)]
+    o=A([-.02,1.34]);ang=np.arctan2(sl[:,1]-o[1],sl[:,2]-o[0]);rad=np.hypot(sl[:,2]-o[0],sl[:,1]-o[1])
+    aa=np.linspace(.0,np.pi-.02,48)
+    rr=np.array([rad[np.abs(ang-a_)<.09].max() if (np.abs(ang-a_)<.09).any() else np.nan for a_ in aa])
+    rr=np.interp(aa,aa[~np.isnan(rr)],rr[~np.isnan(rr)])
+    for _ in range(6): rr[1:-1]=(rr[:-2]+2*rr[1:-1]+rr[2:])/4
+    line=np.c_[np.full(48,sg_*.082),o[1]+(rr+.009)*np.sin(aa),o[0]+(rr+.009)*np.cos(aa)]
+    V_=np.stack([line+[dx,0,0] for dx in np.linspace(-.014,.014,5)],1).reshape(-1,3)
+    nn_=np.repeat(unit(np.c_[0*aa,np.sin(aa),np.cos(aa)]),5,0)
+    Ps.append(V_);Ns.append(nn_);Ks.append(V_-nn_*.009);Fs.append(grid_faces(48,5,False)+base);rows.append(np.full(240,9));base+=240
+Q,vn,K,F,rows=[np.concatenate(v) for v in(Ps,Ns,Ks,Fs,rows)]
+W_=BW[tor[near.query(K,8)[1]]].mean(1)
+uvt=np.where((rows[:,None]<2)|(rows[:,None]==NY-1),A([3968,3840])/AT,A([3712,3840])/AT)
+top=dict(Q=Q,N=vn,F=F,a=uvt,W=W_)
+n0=len(top['Q']);w0={k:np.r_[top[k],bot[k]] for k in('Q','N','a','W')};w0.update(F=np.r_[top['F'],bot['F']+n0],ctype=np.r_[np.full(n0,3000),np.full(len(bot['Q']),2000)])
+wears=[w0];print('top',n0,'bottom',len(bot['Q']),'bust y',yb)
 
 # ---- expressions: pick the matching shape keys
 head,lash=parts['Std_Skin_Head'],parts['Std_Eyelash']

@@ -16,6 +16,6 @@
 - `js/content.js`: متن فارسی، نوع کمر (`hero` | `taco` | `halo` | `normal`)، فعال‌سازی عضلات، باندا‌ها، مدت و ریتم تنفس، ترتیب سیکوئنس (`SEQ`).
 - زاویه‌ی مچ دست/پا، آرنج، زانو و قوس کمر در اپ از هندسه‌ی واقعی فیگور محاسبه می‌شود، پس همیشه با تصویر یکی است.
 
-## فیگور (v27)
-مدل بدن، صورت و مو: "Beth" by patromes (https://sketchfab.com/3d-models/beth-e420c8717e704c1a88e6351e1722a77e), CC BY 4.0, adapted. لایسنس، ذکر نام سازنده را الزامی می‌کند. لباس: "Bikini" by danigamer495channel (https://sketchfab.com/3d-models/bikini-10bdff4280da4062959842f9936f942f), CC BY 4.0, adapted. ست ورزشی: "Female Lingerie Sports Outfit" by pranav753g (https://sketchfab.com/3d-models/female-lingerie-sports-outfit-819a08b87b8642c0905ed62ebba81e1b), CC BY 4.0, adapted. اسکلت همان اسکلت قبلی برنامه است.
-ساخت دوباره: `python3 tools/bake_beth.py <پوشه‌ی beth> <figure.bin نسخه‌ی v26> .`
+## فیگور (v48)
+مدل: "Beth" by patromes (https://sketchfab.com/3d-models/beth-e420c8717e704c1a88e6351e1722a77e), CC BY 4.0, adapted. لباس: نیم‌تنه‌ی آزاد و لباس زیر خود مدل. اسکلت همان اسکلت برنامه است.
+ساخت دوباره: `python3 tools/bake_beth.py <beth> <figure.bin قبلی> .` و سپس `python3 tools/fix_blink.py`

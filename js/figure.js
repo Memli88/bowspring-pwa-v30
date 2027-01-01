@@ -56,6 +56,26 @@ export const toeDQ = (te) => {
   return toDQ([{ q: [0, 0, 0, 1], t: [0, 0, 0] }, { q, t: V.sub(h, r) }]);
 };
 
+// Neutral chest: the source sculpt is shaped as if held up by a bra. Ease it back and slightly down,
+// with the same smooth field for body and garments, so every outfit shows one relaxed shape.
+let tips = null;
+function neutralChest(pos, nor, n) {
+  const g = (x, y, z) => { let w = 0; for (const s of [-1, 1]) w = Math.max(w, Math.exp(-(((x - s * .084) / .065) ** 2) - (((y - 1.27) / .065) ** 2))); return w * clamp((z - .03) / .07, 0, 1); };
+  const dz = -.034, dy = -.012, e = .004;
+  if (!tips) tips = [-1, 1].map((sg) => { let t = [0, 0, -9]; for (let i = 0; i < n * 3; i += 3) if (pos[i] * sg > .035 && pos[i] * sg < .15 && pos[i + 1] > 1.17 && pos[i + 1] < 1.36 && pos[i + 2] > t[2]) t = [pos[i], pos[i + 1], pos[i + 2]]; return t; });
+  for (let i = 0; i < n; i++) {   // first round off the tips (found on the body, reused for garments)
+    const k = i * 3; for (const t of tips) { const r = Math.hypot(pos[k] - t[0], pos[k + 1] - t[1], pos[k + 2] - t[2]); if (r < .03) pos[k + 2] -= .006 * (1 - (r / .03) ** 2) ** 2; }
+  }
+  for (let i = 0; i < n; i++) {
+    const k = i * 3, x = pos[k], y = pos[k + 1], z = pos[k + 2], w = g(x, y, z);
+    if (w < .002) continue;
+    const d = [(g(x + e, y, z) - w) / e, (g(x, y + e, z) - w) / e, (g(x, y, z + e) - w) / e];
+    const s = dy * nor[k + 1] + dz * nor[k + 2], v = [0, 1, 2].map((j) => nor[k + j] - d[j] * s), l = Math.hypot(...v) || 1;
+    nor.set(v.map((c) => c / l), k);
+    pos[k + 1] = y + dy * w; pos[k + 2] = z + dz * w;
+  }
+}
+
 export class Figure {
   constructor(R) {
     this.R = R;
@@ -96,6 +116,7 @@ export class Figure {
         bi: pack4(n, (r, o) => { if (isEye) r[o] = B.head; else for (let j = 0; j < 4; j++) r[o + j] = g.bi[o + j]; }),
         bw: pack4(n, (r, o) => { if (isEye) r[o] = 1; else for (let j = 0; j < 4; j++) r[o + j] = g.bw[o + j] / 255; }),
       };
+      if (!isEye) neutralChest(arrays.pos, arrays.nor, n);
       if (!isEye) for (let i = 0; i < n; i++) {
         const x = arrays.pos[i * 3], y = arrays.pos[i * 3 + 1], o = i * 4, bi = arrays.bi, bw = arrays.bw;
         const f = .85 * Math.exp(-((x / .05) ** 2)) * clamp((y - .73) / .08, 0, 1) * clamp((.96 - y) / .06, 0, 1);
@@ -139,7 +160,7 @@ export class Figure {
       hair(hairMesh(G.cards, scaled(G.cards.tan, 1 / 127)), 0, T.hair, { shadow: true }),
       hair(hairMesh(G.lash, new Float32Array(G.lash.pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0))), 2, T.lash),
     ];
-    const wears = [G.wear0, G.wear1, G.wear2, G.wear3].map((g) => { const w = skinned(g, { mode: 0, tex: T.skin, texN: T.normal }); w.it.mesh = w.mesh; return w; });
+    const wears = [G.wear0].map((g) => { const w = skinned(g, { mode: 0, tex: T.skin, texN: T.normal }); w.it.mesh = w.mesh; return w; });
     this.wears = wears;
     let top = -9; for (let i = 1; i < G.cards.pos.length; i += 3) top = Math.max(top, G.cards.pos[i] * 1e-4); this.hairRoot = top - .06;
     const C = .035, grid = new Map(), bp = body.arrays.pos, key = (x, y, z) => x + ',' + y + ',' + z;
@@ -320,7 +341,7 @@ export class Figure {
         if (changed) for (const n of ['pos', 'nor', 'col']) this.R.refill(P.body.mesh, n, P.body.arrays[n]);
         this._soft(S, t, breath);
         const b = P.body.it; b.skin = skinA; b.musOn = musOn; b.breath = .0045 * breath; items.push(b);
-        //{ const w = this.wears[this.outfit || 0].it; w.skin = skinA; w.musOn = musOn; w.breath = b.breath; items.push(w); }
+        { const w = this.wears[this.outfit || 0].it; w.skin = skinA; w.musOn = musOn; w.breath = b.breath; items.push(w); }
         const e = P.eyes.it; e.skin = skinA; e.musOn = musOn; e.lid = fw.blink; e.wink = fw.wink || 0; items.push(e);
         // head-rigid parts
         const fh = frames(S)[B.head], q = Q.mul(fh.q, conj(this.head0.q)), tr = V.sub(fh.p, Q.rot(q, this.head0.p));
@@ -352,17 +373,18 @@ export class Figure {
         r.color = cm; r.alpha = clamp(.35 + .6 * mu * pulse, 0, 1); items.push(r);
         sp.add(mp, .14 * (1 + .25 * mu), [cm[0], cm[1], cm[2], .55 * mu * pulse], 0);
       }
-      if (mu > .02) {      // levator ani slung from pubis, side walls and coccyx to the perineal body; it lifts and narrows
-        const sq_ = mu * (.8 + .2 * Math.sin(t * 2.4)), at = (p) => V.add(O, Q.rot(qp, p));
-        const lift = .045 * sq_, mid = [0, -.085 + lift, -.005];
+      const stand = O[1] > .72, ex_ = 1 - clamp(breath / 1.5, 0, 1);   // standing: floor rises on exhale, sinks on inhale
+      if (stand || mu > .02) {      // levator ani slung from pubis, side walls and coccyx to the perineal body; it lifts and narrows
+        const sq_ = stand ? .08 + 1.17 * ex_ : mu * (.8 + .2 * Math.sin(t * 2.4)), at = (p) => V.add(O, Q.rot(qp, p));
+        const lift = (stand ? .068 : .045) * sq_, mid = [0, -.085 + lift, -.005], big = stand ? 1.3 : 1;
         const fan = [[[.012, -.045, .062], [1, .35, .45]], [[.045, -.04, .045], [1, .55, .3]], [[.07, -.035, .005], [1, .75, .25]], [[.05, -.03, -.045], [.9, .9, .3]], [[.012, -.028, -.07], [.5, 1, .6]]];
         for (const [p, c] of fan) for (const sg of [-1, 1]) for (let i = 0; i < 8; i++) {
           const u = i / 8, a = [p[0] * sg * (1 - .28 * sq_), p[1], p[2] * (1 - .2 * sq_)];
           const q = V.lerp(a, mid, u); q[1] -= .016 * Math.sin(Math.PI * u) * (1 - .6 * sq_);
-          sp.add(at([q[0] * 1.25, q[1], q[2] * 1.2]), .0085 + .0035 * u * sq_, [...c, .75], 2);
+          sp.add(at([q[0] * 1.25, q[1], q[2] * 1.2]), (.0085 + .0035 * u * sq_) * big, [...c, .75], 2);
         }
         for (let i = 0; i < 5; i++) { const u = (t * .9 + i / 5) % 1; sp.add(at([0, -.11 + u * .13, -.005]), .02 * (1 - u * .5), [.4, 1, .65, .9 * sq_ * (1 - u)], 2); }
-        sp.add(at(mid), .018 + .008 * sq_, [1, .9, .6, .7], 0);
+        sp.add(at(mid), (.018 + .008 * sq_) * big, [1, .9, .6, .7], 0);
       }
       if (ud > .02) sp.add(V.add(sj[2], Q.rot(sq[2], [0, .015, .012])), .16 * (1 + .2 * ud + .1 * breath), [cu[0], cu[1], cu[2], .45 * ud * pulse], 0);
       if (ja > .02) {
